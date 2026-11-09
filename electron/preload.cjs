@@ -22,4 +22,10 @@ contextBridge.exposeInMainWorld("waymark", {
   readWorkspace: () => ipcRenderer.sendSync("workspace:read"),
   writeWorkspace: (value) => ipcRenderer.sendSync("workspace:write", value),
   writeWorkspaceAsync: (value) => ipcRenderer.invoke("workspace:write-async", value),
+  writeBackup: (value) => ipcRenderer.invoke("backup:write", value),
+  listBackups: () => ipcRenderer.invoke("backup:list"),
+  readBackup: (name) => ipcRenderer.invoke("backup:read", name),
+  showQuickCapture: () => ipcRenderer.invoke("quick-capture:show"),
+  setQuickCaptureEnabled: (enabled) => ipcRenderer.invoke("quick-capture:set-enabled", enabled),
+  onQuickCapture: (cb) => listen("quick-capture:open", cb),
 });

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage, globalShortcut, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -116,6 +116,9 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on("before-quit", () => {
     quitting = true;
+    try {
+      globalShortcut.unregisterAll();
+    } catch {}
   });
 
   app.whenReady().then(() => {
@@ -137,6 +140,90 @@ if (!app.requestSingleInstanceLock()) {
 
     ipcMain.handle("workspace:write-async", (_event, value) => {
       return queueWorkspaceWrite(dataPath, value);
+    });
+
+    /* ---------- Automatic backups (rolling snapshots) ---------- */
+    const backupsDir = path.join(userDataDir, "backups");
+    const BACKUP_KEEP = 10;
+
+    async function writeBackup(value) {
+      await fsp.mkdir(backupsDir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const backupPath = path.join(backupsDir, `workspace-${stamp}.json`);
+      await fsp.writeFile(backupPath, value, "utf8");
+      const entries = (await fsp.readdir(backupsDir))
+        .filter((f) => f.startsWith("workspace-") && f.endsWith(".json"))
+        .sort();
+      while (entries.length > BACKUP_KEEP) {
+        const oldest = entries.shift();
+        if (oldest) await fsp.unlink(path.join(backupsDir, oldest)).catch(() => {});
+      }
+      return true;
+    }
+
+    ipcMain.handle("backup:write", (_event, value) => {
+      try {
+        validateWorkspaceJson(value);
+        return writeBackup(value).catch(() => false);
+      } catch {
+        return false;
+      }
+    });
+
+    ipcMain.handle("backup:list", async () => {
+      try {
+        const entries = await fsp.readdir(backupsDir);
+        const list = [];
+        for (const name of entries.filter((f) => f.startsWith("workspace-") && f.endsWith(".json")).sort().reverse()) {
+          try {
+            const stat = await fsp.stat(path.join(backupsDir, name));
+            list.push({ name, createdAt: stat.mtime.toISOString(), size: stat.size });
+          } catch {}
+        }
+        return list;
+      } catch {
+        return [];
+      }
+    });
+
+    ipcMain.handle("backup:read", async (_event, name) => {
+      try {
+        if (typeof name !== "string" || !/^workspace-[\w-]+\.json$/.test(name)) return null;
+        return await fsp.readFile(path.join(backupsDir, name), "utf8");
+      } catch {
+        return null;
+      }
+    });
+
+    /* ---------- Quick capture ---------- */
+    ipcMain.handle("quick-capture:show", () => {
+      if (!window) return false;
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+      window.webContents.send("quick-capture:open");
+      return true;
+    });
+
+    const QUICK_CAPTURE_ACCELERATOR = "Control+Shift+W";
+    ipcMain.handle("quick-capture:set-enabled", (_event, enabled) => {
+      try {
+        if (enabled) {
+          globalShortcut.unregister(QUICK_CAPTURE_ACCELERATOR);
+          globalShortcut.register(QUICK_CAPTURE_ACCELERATOR, () => {
+            if (!window) return;
+            if (window.isMinimized()) window.restore();
+            window.show();
+            window.focus();
+            window.webContents.send("quick-capture:open");
+          });
+        } else {
+          globalShortcut.unregister(QUICK_CAPTURE_ACCELERATOR);
+        }
+        return true;
+      } catch {
+        return false;
+      }
     });
 
     const initialState = loadWindowState(statePath);
@@ -259,6 +346,14 @@ if (!app.requestSingleInstanceLock()) {
             click: () => {
               window?.show();
               window?.focus();
+            },
+          },
+          {
+            label: "Quick capture",
+            click: () => {
+              window?.show();
+              window?.focus();
+              window?.webContents.send("quick-capture:open");
             },
           },
           { type: "separator" },

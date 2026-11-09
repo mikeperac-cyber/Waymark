@@ -24,6 +24,8 @@ const RemindersPage = lazy(() =>
   import("@/routes/reminders").then((m) => ({ default: m.RemindersPage })),
 );
 const MatchPage = lazy(() => import("@/routes/match").then((m) => ({ default: m.MatchPage })));
+const BoardPage = lazy(() => import("@/routes/board").then((m) => ({ default: m.BoardPage })));
+const TagsPage = lazy(() => import("@/routes/tags").then((m) => ({ default: m.TagsPage })));
 const ArchivePage = lazy(() => import("@/routes/archive").then((m) => ({ default: m.ArchivePage })));
 const SettingsPage = lazy(() =>
   import("@/routes/settings").then((m) => ({ default: m.SettingsPage })),
@@ -81,6 +83,18 @@ export const routeTree = root.addChildren([
     path: "tasks",
     component: TasksPage,
     head: () => pageHead("Tasks", "Your personal Waymark workspace."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "board",
+    component: BoardPage,
+    head: () => pageHead("Task board", "Plan your week at a glance."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "tags",
+    component: TagsPage,
+    head: () => pageHead("Tags", "Your personal Waymark workspace."),
   }),
   createRoute({
     getParentRoute: () => root,

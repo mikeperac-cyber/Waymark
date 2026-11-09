@@ -1,9 +1,21 @@
 /** Bridge to the Electron main process, exposed by electron/preload.cjs. */
+export interface BackupEntry {
+  name: string;
+  createdAt: string;
+  size: number;
+}
+
 export interface WaymarkBridge {
   isElectron: true;
   readWorkspace: () => string | null;
   writeWorkspace: (value: string) => boolean;
   writeWorkspaceAsync?: (value: string) => Promise<boolean>;
+  writeBackup?: (value: string) => Promise<boolean>;
+  listBackups?: () => Promise<BackupEntry[]>;
+  readBackup?: (name: string) => Promise<string | null>;
+  showQuickCapture?: () => Promise<boolean>;
+  setQuickCaptureEnabled?: (enabled: boolean) => Promise<boolean>;
+  onQuickCapture?: (cb: () => void) => () => void;
   platform: string;
   minimize: () => void;
   maximizeToggle: () => void;

@@ -19,6 +19,14 @@ export function addDays(dateStr: string, days: number): string {
   return localDate(d);
 }
 
+/** Local calendar date of the first day of the week containing `dateStr`. */
+export function startOfWeek(dateStr: string, weekStartsOn: 0 | 1 = 1): string {
+  const d = new Date(`${dateStr}T12:00:00`);
+  const diff = (d.getDay() - weekStartsOn + 7) % 7;
+  d.setDate(d.getDate() - diff);
+  return localDate(d);
+}
+
 /** -1/0/1 compare of two yyyy-MM-dd strings. */
 export function compareDates(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;

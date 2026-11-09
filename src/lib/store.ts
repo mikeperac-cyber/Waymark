@@ -142,6 +142,9 @@ interface StoreState {
   deleteItem: (type: ItemType, id: string) => void;
   removeItems: (type: ItemType, ids: string[]) => void;
 
+  renameTag: (from: string, to: string) => boolean;
+  removeTag: (tag: string) => boolean;
+
   autoArchiveDoneTasks: () => number;
 }
 
@@ -424,6 +427,20 @@ export const useStore = create<StoreState>((set, get) => {
 
     deleteItem: (type, id) => get().removeItems(type, [id]),
 
+    renameTag: (from, to) => {
+      const next = renameTagEverywhere(get().data, from, to);
+      if (!next) return false;
+      commit(() => next);
+      return true;
+    },
+
+    removeTag: (tag) => {
+      const next = removeTagEverywhere(get().data, tag);
+      if (!next) return false;
+      commit(() => next);
+      return true;
+    },
+
     removeItems: (type, ids) => {
       if (!ids.length) return;
       const idSet = new Set(ids);
@@ -476,4 +493,90 @@ export const useStore = create<StoreState>((set, get) => {
 /** Convenience selectors */
 export function useActiveLinks(): LinkItem[] {
   return useStore((s) => s.data.links).filter((l) => !l.archivedAt);
+}
+
+/* ---------- Tag aggregation & bulk tag edits ---------- */
+
+export interface TagInfo {
+  name: string;
+  counts: { link: number; tool: number; note: number };
+  total: number;
+}
+
+/** Aggregate tag usage across links, tools and notes (archived items excluded). */
+export function collectTags(data: WorkspaceData): TagInfo[] {
+  const map = new Map<string, TagInfo["counts"]>();
+  const displayNames = new Map<string, string>();
+  const bump = (name: string, kind: keyof TagInfo["counts"]) => {
+    const cleaned = name.trim();
+    if (!cleaned) return;
+    const key = cleaned.toLowerCase();
+    if (!displayNames.has(key)) displayNames.set(key, cleaned);
+    let c = map.get(key);
+    if (!c) {
+      c = { link: 0, tool: 0, note: 0 };
+      map.set(key, c);
+    }
+    c[kind] += 1;
+  };
+  for (const l of data.links) {
+    if (l.archivedAt) continue;
+    for (const t of l.tags) bump(t, "link");
+  }
+  for (const t of data.tools) {
+    if (t.archivedAt) continue;
+    for (const tag of t.tags) bump(tag, "tool");
+  }
+  for (const n of data.notes) {
+    if (n.archivedAt) continue;
+    for (const t of n.tags) bump(t, "note");
+  }
+  return [...map.entries()]
+    .map(([key, counts]) => {
+      const total = counts.link + counts.tool + counts.note;
+      return { name: displayNames.get(key) ?? key, counts, total };
+    })
+    .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+
+/**
+ * Rename a tag everywhere (case-insensitive match) in a single undoable
+ * commit. Applies to links, tools and notes. Returns true if anything changed.
+ */
+export function renameTagEverywhere(data: WorkspaceData, from: string, to: string): WorkspaceData | null {
+  const target = to.trim();
+  if (!target) return null;
+  const lower = from.toLowerCase();
+  const has = (tags: string[]) => tags.some((t) => t.toLowerCase() === lower);
+  const changed =
+    data.links.some((l) => has(l.tags)) || data.tools.some((t) => has(t.tags)) || data.notes.some((n) => has(n.tags));
+  if (!changed) return null;
+  const map = (tags: string[]) => tags.map((t) => (t.toLowerCase() === lower ? target : t));
+  return {
+    ...data,
+    links: data.links.map((l) => (has(l.tags) ? { ...l, tags: map(l.tags) } : l)),
+    tools: data.tools.map((t) => (has(t.tags) ? { ...t, tags: map(t.tags) } : t)),
+    notes: data.notes.map((n) => (has(n.tags) ? { ...n, tags: map(n.tags) } : n)),
+  };
+}
+
+/**
+ * Remove a tag everywhere (case-insensitive match) in a single undoable
+ * commit. Returns the new workspace, or null if nothing changed.
+ */
+export function removeTagEverywhere(data: WorkspaceData, tag: string): WorkspaceData | null {
+  const lower = tag.toLowerCase();
+  const has = (tags: string[]) => tags.some((t) => t.toLowerCase() === lower);
+  const changed =
+    data.links.some((l) => has(l.tags)) ||
+    data.tools.some((t) => has(t.tags)) ||
+    data.notes.some((n) => has(n.tags));
+  if (!changed) return null;
+  const map = (tags: string[]) => tags.filter((t) => t.toLowerCase() !== lower);
+  return {
+    ...data,
+    links: data.links.map((l) => (has(l.tags) ? { ...l, tags: map(l.tags) } : l)),
+    tools: data.tools.map((t) => (has(t.tags) ? { ...t, tags: map(t.tags) } : t)),
+    notes: data.notes.map((n) => (has(n.tags) ? { ...n, tags: map(n.tags) } : n)),
+  };
 }

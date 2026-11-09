@@ -21,16 +21,22 @@ import {
   X,
   Star,
   Download,
+  Tags as TagsIcon,
+  Columns3,
+  Zap,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { findDuplicateLinks } from "@/lib/matching";
+import { findDuplicateLinks, findDuplicateTools, findDuplicateNotes } from "@/lib/matching";
 import { isElectron, bridge, openUrl } from "@/lib/platform";
 import { displayUrl } from "@/lib/url";
 import { serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { today, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { LinkDialog, ToolDialog, TaskDialog, NoteDialog, ReminderDialog } from "./dialogs";
+import { QuickCapture } from "./quick-capture";
 import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
+import { useAutoBackup } from "@/hooks/use-auto-backup";
+import { collectTags } from "@/lib/store";
 import logo from "@/assets/logo.png";
 
 type DialogKind = "link" | "tool" | "task" | "note" | "reminder";
@@ -115,9 +121,14 @@ function Sidebar({
   const [addOpen, setAddOpen] = useState(false);
 
   const dupCount = useMemo(
-    () => findDuplicateLinks(data.links, data.dismissedMatches).length,
-    [data.links, data.dismissedMatches],
+    () =>
+      findDuplicateLinks(data.links, data.dismissedMatches).length +
+      findDuplicateTools(data.tools, data.dismissedMatches).length +
+      findDuplicateNotes(data.notes, data.dismissedMatches).length,
+    [data.links, data.tools, data.notes, data.dismissedMatches],
   );
+
+  const tagCount = useMemo(() => collectTags(data).length, [data]);
 
   const counts = useMemo(() => {
     let links = 0;
@@ -214,6 +225,11 @@ function Sidebar({
         <NavItem to="/tools" icon={<Wrench className="h-4 w-4" />} label="Tools" count={counts.tools} />
         <NavItem to="/tasks" icon={<ListChecks className="h-4 w-4" />} label="Tasks" count={counts.tasks} />
         <NavItem
+          to="/board"
+          icon={<Columns3 className="h-4 w-4" />}
+          label="Task board"
+        />
+        <NavItem
           to="/reminders"
           icon={<Bell className="h-4 w-4" />}
           label="Reminders"
@@ -225,6 +241,7 @@ function Sidebar({
           label="Notes"
           count={counts.notes}
         />
+        <NavItem to="/tags" icon={<TagsIcon className="h-4 w-4" />} label="Tags" count={tagCount} />
         <div className="my-2 border-t border-sidebar-border" />
         <NavItem
           to="/match"
@@ -497,8 +514,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
+  const [captureOpen, setCaptureOpen] = useState(false);
 
   useReminderScheduler();
+  useAutoBackup();
 
   useEffect(() => {
     useStore.getState().hydrate();
@@ -507,12 +526,34 @@ export function AppShell({ children }: { children: ReactNode }) {
     b?.setCloseToTray(settings.closeToTray);
   }, []);
 
+  // Register/unregister the desktop global hotkey with the setting
+  useEffect(() => {
+    const b = bridge();
+    if (!b?.setQuickCaptureEnabled) return;
+    void b.setQuickCaptureEnabled(true);
+    return () => {
+      void b.setQuickCaptureEnabled?.(false);
+    };
+  }, []);
+
+  // React to quick-capture triggers from tray menu / global hotkey
+  useEffect(() => {
+    const b = bridge();
+    if (!b?.onQuickCapture) return;
+    return b.onQuickCapture(() => setCaptureOpen(true));
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((v) => !v);
+        return;
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        setCaptureOpen(true);
         return;
       }
       if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
@@ -564,6 +605,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} openDialog={setDialog} />
+
+      <QuickCapture open={captureOpen} onOpenChange={setCaptureOpen} />
 
       <LinkDialog open={dialog === "link"} onOpenChange={closeDialog} defaultUrl={pendingUrl} />
       <ToolDialog open={dialog === "tool"} onOpenChange={closeDialog} />

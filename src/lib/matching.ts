@@ -1,6 +1,27 @@
-import type { LinkItem, Tool, WorkspaceData, ID, ParentRef, ItemType } from "./types";
+import type { LinkItem, Tool, Note, WorkspaceData, ID, ParentRef, ItemType } from "./types";
 import { normalizeUrl, rootDomain, hostOf } from "./url";
-import { bigrams, diceFromSets, jaccardFromSets, tokens } from "./similarity";
+import { bigrams, diceFromSets, jaccardFromSets, tokens, titleSimilarity, normalizeText } from "./similarity";
+
+/** Avoid treating two different short strings as identical because both have no bigrams. */
+function safeTitleSimilarity(a: string, b: string): number {
+  const normalizedA = normalizeText(a);
+  const normalizedB = normalizeText(b);
+  if (!normalizedA || !normalizedB) return 0;
+  if (normalizedA === normalizedB) return 1;
+  if (!bigrams(normalizedA).size || !bigrams(normalizedB).size) return 0;
+  return titleSimilarity(a, b);
+}
+
+function safeTextDice(a: string, b: string): number {
+  const normalizedA = normalizeText(a);
+  const normalizedB = normalizeText(b);
+  if (!normalizedA || !normalizedB) return 0;
+  if (normalizedA === normalizedB) return 1;
+  const aBigrams = bigrams(normalizedA);
+  const bBigrams = bigrams(normalizedB);
+  if (!aBigrams.size || !bBigrams.size) return 0;
+  return diceFromSets(aBigrams, bBigrams);
+}
 
 export interface DuplicatePair {
   kind: "exact" | "page" | "similar";
@@ -244,5 +265,125 @@ export function repointParents(
     tasks: data.tasks.map((t) => ({ ...t, parent: fix(t.parent) })),
     notes: data.notes.map((n) => ({ ...n, parent: fix(n.parent) })),
     reminders: data.reminders.map((r) => ({ ...r, parent: fix(r.parent) })),
+  };
+}
+
+/* ---------- Tool & note duplicate detection ---------- */
+
+export interface ToolDuplicatePair {
+  a: Tool;
+  b: Tool;
+  score: number;
+  reason: string;
+}
+
+/** Find duplicate or near-duplicate tools by normalised URL and name similarity. */
+export function findDuplicateTools(tools: Tool[], dismissed: string[]): ToolDuplicatePair[] {
+  const active = tools.filter((t) => !t.archivedAt);
+  if (active.length < 2) return [];
+
+  const dismissedSet = new Set(dismissed);
+  const pairs: ToolDuplicatePair[] = [];
+  const seen = new Set<string>();
+
+  const byNormUrl = new Map<string, Tool[]>();
+  for (const t of active) {
+    const norm = t.url ? normalizeUrl(t.url) : "";
+    if (!norm) continue;
+    let group = byNormUrl.get(norm);
+    if (!group) {
+      group = [];
+      byNormUrl.set(norm, group);
+    }
+    group.push(t);
+  }
+
+  for (const group of byNormUrl.values()) {
+    if (group.length < 2) continue;
+    for (let i = 0; i < group.length; i++) {
+      for (let j = i + 1; j < group.length; j++) {
+        const a = group[i]!;
+        const b = group[j]!;
+        const key = `tool:${pairKey(a.id, b.id)}`;
+        seen.add(key);
+        if (dismissedSet.has(key)) continue;
+        pairs.push({ a, b, score: 1, reason: "Same website" });
+      }
+    }
+  }
+
+  // Name-similar pairs, only for tools without a matching URL group
+  for (let i = 0; i < active.length; i++) {
+    const a = active[i]!;
+    for (let j = i + 1; j < active.length; j++) {
+      const b = active[j]!;
+      const key = `tool:${pairKey(a.id, b.id)}`;
+      if (seen.has(key)) continue;
+      if (dismissedSet.has(key)) continue;
+      const sim = safeTitleSimilarity(a.name, b.name);
+      if (sim >= 0.85) {
+        pairs.push({ a, b, score: sim, reason: "Very similar names" });
+      }
+    }
+  }
+  return pairs.sort((x, y) => y.score - x.score);
+}
+
+export interface NoteDuplicatePair {
+  a: Note;
+  b: Note;
+  score: number;
+  reason: string;
+}
+
+/** Find near-duplicate notes by title similarity (and body bigrams for identical titles). */
+export function findDuplicateNotes(notes: Note[], dismissed: string[]): NoteDuplicatePair[] {
+  const active = notes.filter((n) => !n.archivedAt && (n.title.trim() || n.body.trim()));
+  if (active.length < 2) return [];
+
+  const dismissedSet = new Set(dismissed);
+  const pairs: NoteDuplicatePair[] = [];
+
+  const prepared = active.map((n) => ({
+    note: n,
+  }));
+
+  for (let i = 0; i < prepared.length; i++) {
+    const a = prepared[i]!;
+    for (let j = i + 1; j < prepared.length; j++) {
+      const b = prepared[j]!;
+      const key = `note:${pairKey(a.note.id, b.note.id)}`;
+      if (dismissedSet.has(key)) continue;
+
+      const titleSim = safeTitleSimilarity(a.note.title, b.note.title);
+      const bodySim = safeTextDice(`${a.note.title} ${a.note.body}`, `${b.note.title} ${b.note.body}`);
+      if ((!a.note.title.trim() || !b.note.title.trim()) ? bodySim < 0.9 : titleSim < 0.85) continue;
+
+      const sameBody = a.note.body === b.note.body;
+      const finalBodySim = sameBody ? 1 : bodySim;
+      const reason =
+        sameBody || finalBodySim >= 0.9
+          ? titleSim >= 0.999
+            ? "Same title, nearly identical body"
+            : "Very similar titles and bodies"
+          : "Same title";
+      pairs.push({ a: a.note, b: b.note, score: titleSim, reason });
+    }
+  }
+  return pairs.sort((x, y) => y.score - x.score);
+}
+
+/**
+ * Merge tool `other` into the kept tool: union tags, keep the higher rating,
+ * carry over steps from both and re-point any children to the kept tool.
+ */
+export function mergeTools(keep: Tool, other: Tool): Tool {
+  return {
+    ...keep,
+    tags: [...new Set([...keep.tags, ...other.tags])],
+    rating: Math.max(keep.rating, other.rating),
+    steps: [...keep.steps, ...other.steps],
+    createdAt: keep.createdAt < other.createdAt ? keep.createdAt : other.createdAt,
+    updatedAt: new Date().toISOString(),
   };
 }

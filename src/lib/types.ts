@@ -101,6 +101,8 @@ export interface Settings {
   closeToTray: boolean;
   launchAtLogin: boolean;
   weekStartsOn: 0 | 1;
+  /** Snapshot the workspace to the app data folder automatically (desktop only) */
+  autoBackup: boolean;
 }
 
 export interface WorkspaceData {
@@ -131,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   closeToTray: true,
   launchAtLogin: false,
   weekStartsOn: 1,
+  autoBackup: true,
 };
 
 export const LINK_STATUSES: { value: LinkStatus; label: string; hint: string }[] = [

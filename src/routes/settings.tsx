@@ -1,17 +1,42 @@
-import { useRef, useState } from "react";
-import { Download, Upload, Bell } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Download, Upload, Bell, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { WorkspaceData } from "@/lib/types";
 import { parseBackup, serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { today } from "@/lib/dates";
-import { bridge, desktopNotify } from "@/lib/platform";
+import { bridge, desktopNotify, type BackupEntry } from "@/lib/platform";
 import { PageHeader, Button, ConfirmDialog, inputCls, Field } from "@/components/common";
 
 export function SettingsPage() {
   const { data, updateSettings, replaceAll } = useStore();
   const file = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<WorkspaceData | null>(null);
+  const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const desktop = bridge();
+
+  const refreshBackups = async () => {
+    if (!desktop?.listBackups) return;
+    try {
+      setBackups(await desktop.listBackups());
+    } catch {
+      toast.error("Could not load local snapshots.");
+    }
+  };
+
+  useEffect(() => {
+    refreshBackups();
+  }, []);
+
+  const restoreBackup = async (entry: BackupEntry) => {
+    try {
+      const text = await desktop?.readBackup?.(entry.name);
+      if (!text) throw new Error("Could not read this snapshot.");
+      setPending(parseBackup(text));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not restore snapshot");
+    }
+  };
 
   return (
     <>
@@ -37,7 +62,50 @@ export function SettingsPage() {
               <Upload size={16} />
               Import backup
             </Button>
+            {desktop?.listBackups && (
+              <Button onClick={() => void refreshBackups()}>
+                <RefreshCw size={16} />
+                Refresh snapshots
+              </Button>
+            )}
           </div>
+          {desktop && (
+            <label className="mt-4 flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={data.settings.autoBackup}
+                onChange={(e) => updateSettings({ autoBackup: e.target.checked })}
+              />
+              <span>
+                Automatic snapshots
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Saves a rolling set of up to 10 local snapshots after workspace changes.
+                </span>
+              </span>
+            </label>
+          )}
+          {desktop?.listBackups && (
+            <div className="mt-5">
+              <h3 className="mb-2 text-sm font-medium">Local snapshots</h3>
+              {!backups.length ? (
+                <p className="text-xs text-muted-foreground">No automatic snapshots yet.</p>
+              ) : (
+                <div className="divide-y divide-border rounded-md border border-border">
+                  {backups.map((entry) => (
+                    <div key={entry.name} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm">{new Date(entry.createdAt).toLocaleString()}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {(entry.size / 1024).toFixed(1)} KB · {entry.name}
+                        </p>
+                      </div>
+                      <Button onClick={() => void restoreBackup(entry)}>Restore</Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <input
             ref={file}
             type="file"

@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { emptyWorkspace, useStore } from "@/lib/store";
-import { findDuplicateLinks, mergeLinks, pairKey, repointParents } from "@/lib/matching";
-import { nextFire, addDays } from "@/lib/dates";
+import {
+  findDuplicateLinks,
+  findDuplicateTools,
+  findDuplicateNotes,
+  mergeLinks,
+  pairKey,
+  repointParents,
+} from "@/lib/matching";
+import { nextFire, addDays, startOfWeek } from "@/lib/dates";
 import { parseBookmarkFile } from "@/lib/bookmarks";
 import { normalizeUrl, faviconUrl } from "@/lib/url";
+import { collectTags } from "@/lib/store";
 
 beforeEach(() => {
   // Access through globalThis so we hit the live Web Storage installed in
@@ -88,6 +96,50 @@ describe("Matching and merging", () => {
     expect(repointParents(useStore.getState().data, "link", b.id, "link", a.id).notes[0]?.parent?.id).toBe(
       a.id,
     );
+  });
+
+  it("finds same-site and similar-name tool duplicates and supports dismissal", () => {
+    const a = useStore.getState().addTool({ name: "Notion", url: "https://notion.so" });
+    const b = useStore.getState().addTool({ name: "Notion", url: "https://www.notion.so/?utm_source=x" });
+    const c = useStore.getState().addTool({ name: "Notion", url: "" });
+    expect(findDuplicateTools([a, b, c], []).length).toBeGreaterThanOrEqual(2);
+    expect(findDuplicateTools([a, b], [`tool:${pairKey(a.id, b.id)}`])).toEqual([]);
+  });
+
+  it("finds similar notes, excludes blank notes, and respects scoped dismissals", () => {
+    const a = useStore.getState().addNote({ title: "Project planning", body: "Quarterly goals" });
+    const b = useStore.getState().addNote({ title: "Project planning", body: "Quarterly goals" });
+    useStore.getState().addNote({ title: "", body: "" });
+    expect(findDuplicateNotes(useStore.getState().data.notes, [])).toHaveLength(1);
+    expect(findDuplicateNotes([a, b], [`note:${pairKey(a.id, b.id)}`])).toEqual([]);
+  });
+
+  it("does not match distinct short tool names or short note titles by empty bigrams", () => {
+    const toolA = useStore.getState().addTool({ name: "A", url: "" });
+    const toolB = useStore.getState().addTool({ name: "B", url: "" });
+    const noteA = useStore.getState().addNote({ title: "A", body: "first" });
+    const noteB = useStore.getState().addNote({ title: "B", body: "second" });
+    expect(findDuplicateTools([toolA, toolB], [])).toEqual([]);
+    expect(findDuplicateNotes([noteA, noteB], [])).toEqual([]);
+  });
+});
+
+describe("Tags and calendar helpers", () => {
+  it("aggregates, renames and removes tags across collections through store actions", () => {
+    const link = useStore.getState().addLink({ url: "https://example.com", tags: ["Work"] });
+    const tool = useStore.getState().addTool({ name: "Work app", tags: ["work"] });
+    useStore.getState().addNote({ title: "Planning", tags: ["Work"] });
+    expect(collectTags(useStore.getState().data)[0]).toMatchObject({ name: "Work", total: 3 });
+    expect(useStore.getState().renameTag("work", "Projects")).toBe(true);
+    expect(useStore.getState().data.links.find((x) => x.id === link.id)?.tags).toEqual(["Projects"]);
+    expect(useStore.getState().data.tools.find((x) => x.id === tool.id)?.tags).toEqual(["Projects"]);
+    expect(useStore.getState().removeTag("projects")).toBe(true);
+    expect(collectTags(useStore.getState().data)).toEqual([]);
+  });
+
+  it("calculates the configured week start", () => {
+    expect(startOfWeek("2026-11-11", 1)).toBe("2026-11-09");
+    expect(startOfWeek("2026-11-11", 0)).toBe("2026-11-08");
   });
 });
 
