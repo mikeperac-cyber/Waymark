@@ -12,7 +12,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { today, addDays, compareDates, formatDate, formatDateTime, relativeTime } from "@/lib/dates";
+import { today, addDays, compareDates, formatDate, formatDateTime, relativeTime, localDate } from "@/lib/dates";
 import { displayUrl, faviconUrl } from "@/lib/url";
 import { openUrl } from "@/lib/platform";
 import { TOOL_STATUSES } from "@/lib/types";
@@ -91,9 +91,12 @@ export function Dashboard() {
     const open = activeTasks.filter((x) => x.status !== "done");
     const overdueList = open.filter((x) => x.dueDate && compareDates(x.dueDate, t) < 0);
     const todayTasks = open.filter((x) => x.dueDate === t);
-    const todayReminders = activeReminders.filter((r) => r.remindAt.slice(0, 10) <= t);
+    const todayReminders = activeReminders.filter((r) => localDate(new Date(r.remindAt)) <= t);
     const upcomingReminders = activeReminders
-      .filter((r) => r.remindAt.slice(0, 10) > t && r.remindAt.slice(0, 10) <= weekAhead)
+      .filter((r) => {
+        const day = localDate(new Date(r.remindAt));
+        return day > t && day <= weekAhead;
+      })
       .sort((a, b) => a.remindAt.localeCompare(b.remindAt))
       .slice(0, 6);
     const recent = [...activeLinks].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6);

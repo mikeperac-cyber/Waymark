@@ -6,10 +6,12 @@ import type { Task } from "@/lib/types";
 import { priorityRank } from "@/lib/types";
 import { today, formatDate } from "@/lib/dates";
 import { PageHeader, Button, EmptyState, PriorityBadge, inputCls, useDebounced } from "@/components/common";
-import { TaskDialog } from "@/components/dialogs";
+import { TaskEditor } from "@/components/task-editor-extension";
 
 export function TasksPage() {
-  const { data, updateTask, archiveItem } = useStore();
+  const data = useStore((s) => s.data);
+  const updateTask = useStore((s) => s.updateTask);
+  const archiveItem = useStore((s) => s.archiveItem);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebounced(query);
   const [status, setStatus] = useState("open");
@@ -180,7 +182,7 @@ export function TasksPage() {
         ) : null;
       })}
 
-      <TaskDialog open={open} onOpenChange={setOpen} task={editing} />
+      <TaskEditor open={open} onOpenChange={setOpen} taskId={editing?.id} defaultTitle={editing?.title} defaultDetails={editing?.details} />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Command } from "cmdk";
+import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
 import {
   LayoutDashboard,
@@ -33,7 +34,8 @@ import { serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { today, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { LinkDialog, ToolDialog, TaskDialog, NoteDialog, ReminderDialog } from "./dialogs";
-import { QuickCapture } from "./quick-capture";
+import { QuickCaptureOverlay } from "./quick-capture-overlay";
+import { btnPrimary, btnSecondary, useDebounced } from "./common";
 import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
 import { useAutoBackup } from "@/hooks/use-auto-backup";
 import { collectTags } from "@/lib/store";
@@ -120,12 +122,17 @@ function Sidebar({
   const data = useStore((s) => s.data);
   const [addOpen, setAddOpen] = useState(false);
 
+  // Debounce the O(n²) dedupe scans so rapid edits don't recompute per keystroke.
+  const dupLinks = useDebounced(data.links, 300);
+  const dupTools = useDebounced(data.tools, 300);
+  const dupNotes = useDebounced(data.notes, 300);
+  const dupDismissed = useDebounced(data.dismissedMatches, 300);
   const dupCount = useMemo(
     () =>
-      findDuplicateLinks(data.links, data.dismissedMatches).length +
-      findDuplicateTools(data.tools, data.dismissedMatches).length +
-      findDuplicateNotes(data.notes, data.dismissedMatches).length,
-    [data.links, data.tools, data.notes, data.dismissedMatches],
+      findDuplicateLinks(dupLinks, dupDismissed).length +
+      findDuplicateTools(dupTools, dupDismissed).length +
+      findDuplicateNotes(dupNotes, dupDismissed).length,
+    [dupLinks, dupTools, dupNotes, dupDismissed],
   );
 
   const tagCount = useMemo(() => collectTags(data).length, [data]);
@@ -509,12 +516,65 @@ function Palette({
 
 /* ---------- Shell ---------- */
 
+function RecoveryDialog() {
+  const loadError = useStore((s) => s.loadError);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const canRestore = Boolean(bridge()?.listBackups);
+
+  if (!loadError) return null;
+
+  const restore = async () => {
+    setRestoring(true);
+    setRestoreFailed(false);
+    const ok = await useStore.getState().restoreFromBackup();
+    setRestoring(false);
+    if (ok) toast.success("Workspace restored from the latest backup.");
+    else setRestoreFailed(true);
+  };
+
+  return (
+    <Dialog.Root open onOpenChange={() => {}}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px]" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="fixed left-1/2 top-[12vh] z-50 w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 rounded-xl border border-border bg-card p-5 shadow-lift focus:outline-none"
+        >
+          <Dialog.Title className="font-display text-lg font-semibold">
+            Waymark couldn't read your saved workspace
+          </Dialog.Title>
+          <p className="mt-2 text-sm text-muted-foreground">{loadError}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Nothing has been overwritten. Restore your latest automatic backup, or start with an empty
+            workspace (the unreadable file will be replaced).
+          </p>
+          {restoreFailed && (
+            <p className="mt-2 text-sm text-destructive">
+              No readable backup was found. You can start fresh instead.
+            </p>
+          )}
+          <div className="mt-5 flex justify-end gap-2">
+            <button className={btnSecondary} onClick={() => useStore.getState().dismissLoadError()}>
+              Start fresh
+            </button>
+            {canRestore && (
+              <button className={btnPrimary} onClick={() => void restore()} disabled={restoring}>
+                {restoring ? "Restoring…" : "Restore latest backup"}
+              </button>
+            )}
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = useStore((s) => s.hydrated);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
-  const [captureOpen, setCaptureOpen] = useState(false);
 
   useReminderScheduler();
   useAutoBackup();
@@ -527,20 +587,37 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   // Register/unregister the desktop global hotkey with the setting
+  const quickCaptureEnabled = useStore((s) => s.data.settings.quickCaptureEnabled);
   useEffect(() => {
     const b = bridge();
     if (!b?.setQuickCaptureEnabled) return;
-    void b.setQuickCaptureEnabled(true);
+    void b.setQuickCaptureEnabled(quickCaptureEnabled);
     return () => {
       void b.setQuickCaptureEnabled?.(false);
     };
-  }, []);
+  }, [quickCaptureEnabled]);
+
+  // Apply the colour theme (light / dark / follow OS)
+  const theme = useStore((s) => s.data.settings.theme);
+  useEffect(() => {
+    const root = document.documentElement;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      root.classList.toggle("dark", theme === "dark" || (theme === "system" && mq.matches));
+    };
+    apply();
+    if (theme !== "system") return;
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [theme]);
 
   // React to quick-capture triggers from tray menu / global hotkey
   useEffect(() => {
     const b = bridge();
     if (!b?.onQuickCapture) return;
-    return b.onQuickCapture(() => setCaptureOpen(true));
+    return b.onQuickCapture(() => {
+      useStore.getState().setCaptureOpen(true);
+    });
   }, []);
 
   useEffect(() => {
@@ -553,7 +630,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       }
       if (mod && e.shiftKey && e.key.toLowerCase() === "w") {
         e.preventDefault();
-        setCaptureOpen(true);
+        if (useStore.getState().data.settings.quickCaptureEnabled) {
+          useStore.getState().setCaptureOpen(true);
+        }
         return;
       }
       if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
@@ -606,7 +685,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <Palette open={paletteOpen} onOpenChange={setPaletteOpen} openDialog={setDialog} />
 
-      <QuickCapture open={captureOpen} onOpenChange={setCaptureOpen} />
+      <QuickCaptureOverlay />
+
+      <RecoveryDialog />
 
       <LinkDialog open={dialog === "link"} onOpenChange={closeDialog} defaultUrl={pendingUrl} />
       <ToolDialog open={dialog === "tool"} onOpenChange={closeDialog} />

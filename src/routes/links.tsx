@@ -93,7 +93,8 @@ function LinkRow({
   onSelect: (on: boolean) => void;
   onEdit: () => void;
 }) {
-  const { updateLink, archiveItem } = useStore();
+  const updateLink = useStore((s) => s.updateLink);
+  const archiveItem = useStore((s) => s.archiveItem);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const visit = () => {
@@ -189,6 +190,7 @@ export function LinksPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [editing, setEditing] = useState<LinkItem | null>(null);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const active = useMemo(() => links.filter((l) => !l.archivedAt), [links]);
@@ -353,11 +355,7 @@ export function LinksPage() {
           </button>
           <button
             className={cn(btnGhost, "text-destructive hover:text-destructive")}
-            onClick={() => {
-              useStore.getState().removeItems("link", [...selected]);
-              setSelected(new Set());
-              toast.success("Deleted");
-            }}
+            onClick={() => setConfirmBulkDelete(true)}
           >
             <Trash2 className="h-4 w-4" /> Delete
           </button>
@@ -410,6 +408,18 @@ export function LinksPage() {
       <LinkDialog open={addOpen} onOpenChange={setAddOpen} />
       <LinkDialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)} link={editing} />
       <BulkPasteDialog open={pasteOpen} onOpenChange={setPasteOpen} />
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onOpenChange={setConfirmBulkDelete}
+        title={`Delete ${selected.size} link${selected.size === 1 ? "" : "s"}?`}
+        body="This permanently removes the selected links. You can undo right after, or archive them instead."
+        confirmLabel="Delete"
+        onConfirm={() => {
+          useStore.getState().removeItems("link", [...selected]);
+          setSelected(new Set());
+          toast.success("Deleted");
+        }}
+      />
     </div>
   );
 }

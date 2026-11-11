@@ -14,7 +14,8 @@ const STATUS_COLUMNS: Task["status"][] = ["todo", "doing", "done"];
 /* ---------- Kanban board ---------- */
 
 function Board({ onEdit }: { onEdit: (t: Task) => void }) {
-  const { data, updateTask } = useStore();
+  const data = useStore((s) => s.data);
+  const updateTask = useStore((s) => s.updateTask);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebounced(query);
 
@@ -29,7 +30,10 @@ function Board({ onEdit }: { onEdit: (t: Task) => void }) {
   const [overCol, setOverCol] = useState<Task["status"] | null>(null);
 
   const drop = (status: Task["status"]) => {
-    if (dragId) updateTask(dragId, { status });
+    if (dragId) {
+      const task = data.tasks.find((t) => t.id === dragId);
+      if (task && task.status !== status) updateTask(dragId, { status });
+    }
     setDragId(null);
     setOverCol(null);
   };
@@ -133,7 +137,8 @@ function Board({ onEdit }: { onEdit: (t: Task) => void }) {
 /* ---------- Week calendar ---------- */
 
 function WeekCalendar({ onEdit }: { onEdit: (t: Task) => void }) {
-  const { data, updateTask } = useStore();
+  const data = useStore((s) => s.data);
+  const updateTask = useStore((s) => s.updateTask);
   const weekStartsOn = data.settings.weekStartsOn;
   const [weekOffset, setWeekOffset] = useState(0);
   const t = today();

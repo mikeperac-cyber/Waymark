@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { emptyWorkspace, useStore } from "@/lib/store";
 import {
   findDuplicateLinks,
   findDuplicateTools,
   findDuplicateNotes,
   mergeLinks,
+  mergeTools,
   pairKey,
   repointParents,
 } from "@/lib/matching";
@@ -12,13 +15,23 @@ import { nextFire, addDays, startOfWeek } from "@/lib/dates";
 import { parseBookmarkFile } from "@/lib/bookmarks";
 import { normalizeUrl, faviconUrl } from "@/lib/url";
 import { collectTags } from "@/lib/store";
+import { parseBackup, serializeWorkspace } from "@/lib/backup";
+import { useAutoBackup } from "@/hooks/use-auto-backup";
 
 beforeEach(() => {
   // Access through globalThis so we hit the live Web Storage installed in
   // setup.ts (a module-level `localStorage` binding would capture the value at
   // import time, before the shim is installed).
   (globalThis as any).localStorage.clear();
-  useStore.setState({ data: emptyWorkspace(), undoStack: [], hydrated: false });
+  useStore.setState({
+    data: emptyWorkspace(),
+    undoStack: [],
+    hydrated: false,
+    loadError: null,
+    captureOpen: false,
+  });
+  // Clear any persistence block left over from a corrupt-load test.
+  useStore.getState().dismissLoadError();
 });
 
 describe("Offline personal workspace", () => {
@@ -174,5 +187,317 @@ describe("Reminders and bookmarks", () => {
         folder: [],
       },
     ]);
+  });
+});
+
+describe("Numbered lesson material", () => {
+  it("does not flag numbered units, lessons or quizzes as duplicates", () => {
+    const l1 = useStore.getState().addLink({ url: "https://school.example.com/unit-1", title: "Unit 1" });
+    const l2 = useStore.getState().addLink({ url: "https://school.example.com/unit-2", title: "Unit 2" });
+    expect(findDuplicateLinks([l1, l2], [])).toEqual([]);
+
+    const t1 = useStore.getState().addTool({ name: "Lesson 1", url: "" });
+    const t2 = useStore.getState().addTool({ name: "Lesson 2", url: "" });
+    expect(findDuplicateTools([t1, t2], [])).toEqual([]);
+
+    const n1 = useStore.getState().addNote({ title: "Unit 1", body: "vocabulary" });
+    const n2 = useStore.getState().addNote({ title: "Unit 2", body: "vocabulary" });
+    expect(findDuplicateNotes([n1, n2], [])).toEqual([]);
+  });
+
+  it("still flags identical numbered items", () => {
+    const n1 = useStore.getState().addNote({ title: "Unit 1", body: "vocabulary" });
+    const n2 = useStore.getState().addNote({ title: "Unit 1", body: "vocabulary" });
+    expect(findDuplicateNotes([n1, n2], [])).toHaveLength(1);
+
+    const t1 = useStore.getState().addTool({ name: "Quiz 3", url: "" });
+    const t2 = useStore.getState().addTool({ name: "Quiz 3", url: "" });
+    expect(findDuplicateTools([t1, t2], [])).toHaveLength(1);
+  });
+});
+
+describe("Crash-safe persistence", () => {
+  it("blocks saving and reports an error when the saved workspace is corrupt", () => {
+    (globalThis as any).localStorage.setItem("waymark-data-v1", "{}");
+    useStore.setState({ hydrated: false });
+    useStore.getState().hydrate();
+    expect(useStore.getState().loadError).toBeTruthy();
+
+    useStore.getState().addLink({ url: "https://example.com" });
+    expect((globalThis as any).localStorage.getItem("waymark-data-v1")).toBe("{}");
+
+    useStore.getState().dismissLoadError();
+    expect(useStore.getState().loadError).toBeNull();
+    expect((globalThis as any).localStorage.getItem("waymark-data-v1")).toContain("example.com");
+  });
+
+  it("treats truncated JSON as corrupt instead of wiping it", () => {
+    (globalThis as any).localStorage.setItem("waymark-data-v1", '{"links": [');
+    useStore.setState({ hydrated: false });
+    useStore.getState().hydrate();
+    expect(useStore.getState().loadError).toBeTruthy();
+    expect(useStore.getState().data.links).toEqual([]);
+    useStore.getState().addNote({ title: "scratch" });
+    expect((globalThis as any).localStorage.getItem("waymark-data-v1")).toBe('{"links": [');
+  });
+
+  it("restores the newest readable snapshot after a corrupt load", async () => {
+    const saved = emptyWorkspace();
+    saved.links = [
+      {
+        id: "link-1",
+        url: "https://restored.example.com",
+        title: "Restored",
+        description: "",
+        tags: [],
+        status: "inbox",
+        favorite: false,
+        toolIds: [],
+        visits: 0,
+        lastVisitedAt: null,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        archivedAt: null,
+      },
+    ];
+    const writeWorkspace = vi.fn(() => true);
+    (window as any).waymark = {
+      isElectron: true,
+      readWorkspace: () => "{corrupt",
+      writeWorkspace,
+      listBackups: async () => [
+        { name: "workspace-new.json", createdAt: "2026-01-02T00:00:00.000Z", size: 10 },
+        { name: "workspace-old.json", createdAt: "2026-01-01T00:00:00.000Z", size: 10 },
+      ],
+      readBackup: async (name: string) =>
+        name === "workspace-new.json" ? "{also corrupt" : serializeWorkspace(saved),
+    };
+    try {
+      useStore.setState({ hydrated: false });
+      useStore.getState().hydrate();
+      expect(useStore.getState().loadError).toBeTruthy();
+
+      const ok = await useStore.getState().restoreFromBackup();
+      expect(ok).toBe(true);
+      expect(useStore.getState().loadError).toBeNull();
+      expect(useStore.getState().data.links[0]?.title).toBe("Restored");
+      expect(writeWorkspace).toHaveBeenCalled();
+    } finally {
+      delete (window as any).waymark;
+    }
+  });
+});
+
+describe("Task field round-trip", () => {
+  it("keeps tags, subtasks, dependencies and recurrence through save and reload", () => {
+    const dep = useStore.getState().addTask({ title: "Prepare materials" });
+    const sub = useStore.getState().addTask({ title: "Warm-up" });
+    const task = useStore.getState().addTask({
+      title: "Teach unit 1",
+      tags: ["esl", "grade-10"],
+      recurrence: "weekly",
+      dependencies: [{ type: "task", id: dep.id }],
+      subtasks: [sub],
+    });
+    expect(task.tags).toEqual(["esl", "grade-10"]);
+    expect(task.recurrence).toBe("weekly");
+    expect(task.dependencies).toEqual([{ type: "task", id: dep.id }]);
+    expect(task.subtasks[0]?.parent).toEqual({ type: "task", id: task.id });
+
+    useStore.setState({ hydrated: false });
+    useStore.getState().hydrate();
+    const reloaded = useStore.getState().data.tasks.find((t) => t.id === task.id);
+    expect(reloaded?.tags).toEqual(["esl", "grade-10"]);
+    expect(reloaded?.recurrence).toBe("weekly");
+    expect(reloaded?.dependencies).toEqual([{ type: "task", id: dep.id }]);
+    expect(reloaded?.subtasks[0]?.title).toBe("Warm-up");
+  });
+});
+
+describe("Export and import", () => {
+  function blobText(b: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result));
+      r.onerror = () => reject(r.error);
+      r.readAsText(b);
+    });
+  }
+
+  it("round-trips the workspace through JSON export and import", async () => {
+    const blobs: Blob[] = [];
+    const createObjectURL = vi.fn((b: Blob) => {
+      blobs.push(b);
+      return "blob:mock";
+    });
+    const revokeObjectURL = vi.fn();
+    (URL as any).createObjectURL = createObjectURL;
+    (URL as any).revokeObjectURL = revokeObjectURL;
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const confirmSpy = vi.spyOn(globalThis, "confirm").mockReturnValue(true);
+    try {
+      useStore.getState().addLink({ url: "https://example.com", title: "A, \"quoted\" link", tags: ["x"] });
+      useStore.getState().addTask({ title: "Grade essays", tags: ["esl"], priority: "high" });
+      useStore.getState().addNote({ title: "Lesson plan", body: "Step 1" });
+      const before = useStore.getState().data;
+
+      useStore.getState().exportWorkspace("json");
+      expect(blobs).toHaveLength(1);
+      const text = await blobText(blobs[0]!);
+      const parsed = parseBackup(text);
+      expect(parsed.links).toHaveLength(1);
+      expect(parsed.tasks).toHaveLength(1);
+      expect(parsed.notes).toHaveLength(1);
+
+      useStore.setState({ data: emptyWorkspace() });
+      const file = new File([text], "backup.json", { type: "application/json" });
+      // jsdom's File has no .text()
+      (file as any).text = async () => text;
+      const ok = await useStore.getState().importWorkspace(file);
+      expect(ok).toBe(true);
+      const after = useStore.getState().data;
+      expect(after.links[0]?.title).toBe(before.links[0]?.title);
+      expect(after.tasks[0]?.tags).toEqual(["esl"]);
+      expect(after.notes[0]?.body).toBe("Step 1");
+    } finally {
+      clickSpy.mockRestore();
+      confirmSpy.mockRestore();
+    }
+  });
+
+  it("labels CSV rows by type and quotes cells safely", async () => {
+    const blobs: Blob[] = [];
+    (URL as any).createObjectURL = vi.fn((b: Blob) => {
+      blobs.push(b);
+      return "blob:mock";
+    });
+    (URL as any).revokeObjectURL = vi.fn();
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      useStore.getState().addLink({ url: "https://example.com", title: 'A, "quoted" link' });
+      useStore.getState().addTask({ title: "Grade essays", tags: ["esl", "writing"] });
+      useStore.getState().exportWorkspace("csv");
+      const text = await blobText(blobs[0]!);
+      expect(text).toContain('"link"');
+      expect(text).toContain('"task"');
+      expect(text).toContain('"A, ""quoted"" link"');
+      expect(text).toContain('"esl; writing"');
+    } finally {
+      clickSpy.mockRestore();
+    }
+  });
+});
+
+describe("Merge helpers and tag rename", () => {
+  it("unions tags and steps and keeps the higher rating when merging tools", () => {
+    const a = useStore.getState().addTool({ name: "Notion", tags: ["work"], rating: 3 });
+    const b = useStore.getState().addTool({ name: "Notion", tags: ["notes"], rating: 5 });
+    useStore.getState().addStep(a.id, "Step A");
+    useStore.getState().addStep(b.id, "Step B");
+    const current = useStore.getState().data;
+    const merged = mergeTools(
+      current.tools.find((t) => t.id === a.id)!,
+      current.tools.find((t) => t.id === b.id)!,
+    );
+    expect(merged.tags).toEqual(["work", "notes"]);
+    expect(merged.rating).toBe(5);
+    expect(merged.steps.map((s) => s.text)).toEqual(["Step A", "Step B"]);
+  });
+
+  it("does not create duplicate tags when renaming onto an existing tag", () => {
+    const link = useStore.getState().addLink({ url: "https://example.com", tags: ["Work", "projects"] });
+    expect(useStore.getState().renameTag("work", "Projects")).toBe(true);
+    expect(useStore.getState().data.links.find((l) => l.id === link.id)?.tags).toEqual(["Projects"]);
+  });
+});
+
+describe("Auto-backup reliability", () => {
+  function BackupHarness() {
+    useAutoBackup();
+    return null;
+  }
+
+  afterEach(() => {
+    delete (window as any).waymark;
+    vi.useRealTimers();
+  });
+
+  it("retries a failed snapshot instead of marking it written", async () => {
+    vi.useFakeTimers();
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const writeBackup = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    (window as any).waymark = {
+      isElectron: true,
+      writeBackup,
+      writeWorkspace: () => true,
+      readWorkspace: () => null,
+    };
+    useStore.setState({ hydrated: true });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(createElement(BackupHarness));
+      });
+      expect(writeBackup).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(writeBackup).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(writeBackup).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
+  });
+
+  it("forces a snapshot after 120s of continuous edits", async () => {
+    vi.useFakeTimers();
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const writeBackup = vi.fn().mockResolvedValue(true);
+    (window as any).waymark = {
+      isElectron: true,
+      writeBackup,
+      writeWorkspace: () => true,
+      readWorkspace: () => null,
+    };
+    useStore.setState({ hydrated: true });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(createElement(BackupHarness));
+      });
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(20_000);
+        });
+        act(() => {
+          useStore.setState((s) => ({
+            data: { ...s.data, dismissedMatches: [...s.data.dismissedMatches, `edit-${i}`] },
+          }));
+        });
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(writeBackup).toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
   });
 });

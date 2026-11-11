@@ -53,6 +53,7 @@ export interface Tool extends Timestamps {
 
 export type TaskStatus = "todo" | "doing" | "done";
 export type Priority = "low" | "medium" | "high" | "urgent";
+export type TaskRecurrence = "none" | "daily" | "weekdays" | "weekly" | "monthly";
 
 export interface Task extends Timestamps {
   id: ID;
@@ -64,6 +65,13 @@ export interface Task extends Timestamps {
   dueDate: string | null;
   parent: ParentRef | null;
   completedAt: string | null;
+  /** Subtasks nested under this task */
+  subtasks: Task[];
+  /** Task dependency refs: tasks that must complete before this can start */
+  dependencies: ParentRef[];
+  /** Recurrence schedule for repeating tasks */
+  recurrence: TaskRecurrence;
+  tags: string[];
 }
 
 export interface Note extends Timestamps {
@@ -92,6 +100,34 @@ export interface Reminder extends Timestamps {
 
 export type MergeMode = "delete" | "archive";
 
+export type SearchScope = "all" | "links" | "tasks" | "notes" | "reminders" | "tools";
+
+export type SearchSort = "relevance" | "date-desc" | "date-asc" | "due-date-asc" | "favorited";
+
+export interface SearchQuery {
+  scope: SearchScope;
+  q: string;
+  tags: string[];
+  sort: SearchSort;
+  limit: number;
+  offset: number;
+}
+
+export interface SearchResult {
+  id: ID;
+  type: ItemType;
+  title: string;
+  excerpt: string;
+  score: number;
+  matchedFields: string[];
+  createdAt: string;
+  updatedAt: string;
+  tags: string[];
+  dueDate: string | null;
+  favorite: boolean;
+  pinned: boolean;
+}
+
 export interface Settings {
   notifications: boolean;
   sound: boolean;
@@ -103,6 +139,11 @@ export interface Settings {
   weekStartsOn: 0 | 1;
   /** Snapshot the workspace to the app data folder automatically (desktop only) */
   autoBackup: boolean;
+  /** Enable the global search overlay (Ctrl+K) */
+  searchEnabled: boolean;
+  /** Enable quick capture hotkey overlay */
+  quickCaptureEnabled: boolean;
+  theme: "light" | "dark" | "system";
 }
 
 export interface WorkspaceData {
@@ -134,6 +175,9 @@ export const DEFAULT_SETTINGS: Settings = {
   launchAtLogin: false,
   weekStartsOn: 1,
   autoBackup: true,
+  searchEnabled: true,
+  quickCaptureEnabled: true,
+  theme: "system",
 };
 
 export const LINK_STATUSES: { value: LinkStatus; label: string; hint: string }[] = [
@@ -171,6 +215,14 @@ export const TASK_STATUSES: { value: TaskStatus; label: string }[] = [
   { value: "todo", label: "To do" },
   { value: "doing", label: "In progress" },
   { value: "done", label: "Done" },
+];
+
+export const TASK_RECURRENCES: { value: TaskRecurrence; label: string }[] = [
+  { value: "none", label: "Does not repeat" },
+  { value: "daily", label: "Every day" },
+  { value: "weekdays", label: "Every weekday" },
+  { value: "weekly", label: "Every week" },
+  { value: "monthly", label: "Every month" },
 ];
 
 export const ITEM_LABEL: Record<ItemType, { one: string; many: string }> = {

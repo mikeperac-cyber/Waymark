@@ -18,7 +18,10 @@ import { PageHeader, Button, EmptyState, ConfirmDialog } from "@/components/comm
 import { MergeDialog } from "@/components/merge-dialog";
 
 export function MatchPage() {
-  const { data, dismissMatch, updateLink, replaceAll } = useStore();
+  const data = useStore((s) => s.data);
+  const dismissMatch = useStore((s) => s.dismissMatch);
+  const updateLink = useStore((s) => s.updateLink);
+  const replaceAll = useStore((s) => s.replaceAll);
   const [pair, setPair] = useState<DuplicatePair | null>(null);
   const [toolPair, setToolPair] = useState<ToolDuplicatePair | null>(null);
   const [notePair, setNotePair] = useState<NoteDuplicatePair | null>(null);
@@ -60,9 +63,12 @@ export function MatchPage() {
       })),
     };
     const next = repointParents(withMerged, "tool", p.b.id, "tool", p.a.id);
+    const archive = current.settings.mergeMode === "archive";
     replaceAll({
       ...next,
-      tools: next.tools.filter((t) => t.id !== p.b.id),
+      tools: next.tools.flatMap((t) =>
+        t.id === p.b.id ? (archive ? [{ ...t, archivedAt: new Date().toISOString() }] : []) : [t],
+      ),
     });
     toast.success(`Merged tools into “${p.a.name}”`);
     setToolPair(null);

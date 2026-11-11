@@ -6,10 +6,13 @@ import type { WorkspaceData } from "@/lib/types";
 import { parseBackup, serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { today } from "@/lib/dates";
 import { bridge, desktopNotify, type BackupEntry } from "@/lib/platform";
+import { ExportImportPanel } from "@/components/export-import-panel";
 import { PageHeader, Button, ConfirmDialog, inputCls, Field } from "@/components/common";
 
 export function SettingsPage() {
-  const { data, updateSettings, replaceAll } = useStore();
+  const data = useStore((s) => s.data);
+  const updateSettings = useStore((s) => s.updateSettings);
+  const replaceAll = useStore((s) => s.replaceAll);
   const file = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<WorkspaceData | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
@@ -42,6 +45,37 @@ export function SettingsPage() {
     <>
       <PageHeader title="Settings" />
       <div className="max-w-2xl">
+        <section className="mb-8 border-t border-border pt-5">
+          <h2 className="mb-4 font-display text-lg font-semibold">Appearance</h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Theme">
+              <select
+                className={inputCls}
+                value={data.settings.theme}
+                onChange={(e) =>
+                  updateSettings({
+                    theme: e.target.value === "dark" ? "dark" : e.target.value === "light" ? "light" : "system",
+                  })
+                }
+              >
+                <option value="system">Match system</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </Field>
+            <Field label="Week starts on">
+              <select
+                className={inputCls}
+                value={data.settings.weekStartsOn}
+                onChange={(e) => updateSettings({ weekStartsOn: e.target.value === "0" ? 0 : 1 })}
+              >
+                <option value={1}>Monday</option>
+                <option value={0}>Sunday</option>
+              </select>
+            </Field>
+          </div>
+        </section>
+
         <section className="mb-8 border-t border-border pt-5">
           <h2 className="mb-4 font-display text-lg font-semibold">Workspace & backups</h2>
           <p className="mb-4 text-sm text-muted-foreground">
@@ -196,7 +230,7 @@ export function SettingsPage() {
               />
               Close to system tray
             </label>
-            <label className="flex gap-3 text-sm">
+            <label className="mb-3 flex gap-3 text-sm">
               <input
                 type="checkbox"
                 checked={data.settings.launchAtLogin}
@@ -207,8 +241,22 @@ export function SettingsPage() {
               />
               Start with Windows
             </label>
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={data.settings.quickCaptureEnabled}
+                onChange={(e) => updateSettings({ quickCaptureEnabled: e.target.checked })}
+              />
+              <span>
+                Quick capture hotkey
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Press Ctrl+Shift+W anywhere to jot down a link, task or note.
+                </span>
+              </span>
+            </label>
           </section>
         )}
+        <ExportImportPanel />
       </div>
 
       <ConfirmDialog

@@ -13,6 +13,7 @@ import { Toaster } from "sonner";
 import { AppShell } from "@/components/shell";
 import { Dashboard } from "@/routes/index";
 import { LinksPage } from "@/routes/links";
+import { SearchPage } from "@/routes/search";
 import "@/styles.css";
 import { pageHead } from "@/lib/page-head";
 
@@ -63,6 +64,12 @@ export const routeTree = root.addChildren([
     path: "links",
     component: LinksPage,
     head: () => pageHead("Links", "Your personal Waymark workspace."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "search",
+    component: SearchPage,
+    head: () => pageHead("Search", "Search across all of your Waymark data."),
   }),
   toolsLayout.addChildren([
     createRoute({

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { toast } from "sonner";
 import { bridge } from "./platform";
 import type {
   WorkspaceData,
@@ -11,10 +12,15 @@ import type {
   ItemType,
   Step,
   ParentRef,
+  TaskStatus,
+  SearchQuery,
+  SearchResult,
 } from "./types";
 import { COLLECTION, DEFAULT_SETTINGS } from "./types";
 import { uid, nowIso } from "./id";
 import { addDays, today, compareDates } from "./dates";
+import { emptySearchQuery, runUnifiedSearch } from "./search";
+import { downloadTextFile, parseBackup, serializeWorkspace } from "./backup";
 
 const STORAGE_KEY = "waymark-data-v1";
 const UNDO_LIMIT = 40;
@@ -22,6 +28,9 @@ const DEBOUNCE_WRITE_MS = 80;
 
 let pendingFlushData: WorkspaceData | null = null;
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
+let persistenceBlocked = false;
+let saveFailureShown = false;
+let saveRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function emptyWorkspace(): WorkspaceData {
   return {
@@ -37,23 +46,53 @@ export function emptyWorkspace(): WorkspaceData {
   };
 }
 
-function loadWorkspace(): WorkspaceData {
+/** Fill fields added after a task was first persisted (tags/subtasks/deps/recurrence). */
+export function normalizeTask(t: Task): Task {
+  return {
+    ...t,
+    tags: t.tags ?? [],
+    subtasks: (t.subtasks ?? []).map(normalizeTask),
+    dependencies: t.dependencies ?? [],
+    recurrence: t.recurrence ?? "none",
+  };
+}
+
+export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
+  return { ...data, tasks: data.tasks.map(normalizeTask) };
+}
+
+function loadWorkspace(): { data: WorkspaceData; error: string | null } {
   try {
-    const raw = bridge() ? bridge()?.readWorkspace() : (globalThis as any).localStorage.getItem(STORAGE_KEY);
-    if (!raw) return emptyWorkspace();
-    const parsed = JSON.parse(raw) as Partial<WorkspaceData>;
-    return {
-      ...emptyWorkspace(),
-      ...parsed,
-      settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
-    };
-  } catch {
-    return emptyWorkspace();
+    const desktop = bridge();
+    const raw = desktop ? desktop.readWorkspace() : (globalThis as any).localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { data: emptyWorkspace(), error: null };
+    return { data: normalizeWorkspace(parseBackup(raw)), error: null };
+  } catch (e) {
+    // Corrupt or unreadable save: never overwrite it silently — block writes
+    // until the user chooses to restore a snapshot or start fresh.
+    persistenceBlocked = true;
+    const message = e instanceof Error ? e.message : "The saved workspace could not be read.";
+    return { data: emptyWorkspace(), error: message };
+  }
+}
+
+function reportSaveFailure(): void {
+  if (!saveFailureShown) {
+    saveFailureShown = true;
+    toast.error("Waymark could not save your workspace.", {
+      description: "Check disk space and permissions. Changes stay in memory and saving will be retried.",
+    });
+  }
+  if (!saveRetryTimer) {
+    saveRetryTimer = setTimeout(() => {
+      saveRetryTimer = null;
+      if (saveFailureShown && !persistenceBlocked) persist(useStore.getState().data);
+    }, 5000);
   }
 }
 
 export function flushPendingPersistence(): void {
-  if (!pendingFlushData) return;
+  if (persistenceBlocked || !pendingFlushData) return;
   const data = pendingFlushData;
   pendingFlushData = null;
   if (flushTimer) {
@@ -64,11 +103,15 @@ export function flushPendingPersistence(): void {
     const desktop = bridge();
     const json = JSON.stringify(data);
     if (desktop) {
-      desktop.writeWorkspace(json);
+      if (desktop.writeWorkspace(json)) saveFailureShown = false;
+      else reportSaveFailure();
     } else {
       (globalThis as any).localStorage.setItem(STORAGE_KEY, json);
+      saveFailureShown = false;
     }
-  } catch {}
+  } catch {
+    reportSaveFailure();
+  }
 }
 
 if (typeof window !== "undefined") {
@@ -77,6 +120,7 @@ if (typeof window !== "undefined") {
 }
 
 function persist(data: WorkspaceData): void {
+  if (persistenceBlocked) return;
   try {
     const desktop = bridge();
     if (desktop) {
@@ -88,17 +132,25 @@ function persist(data: WorkspaceData): void {
           pendingFlushData = null;
           flushTimer = null;
           if (snapshot && desktop.writeWorkspaceAsync) {
-            void desktop.writeWorkspaceAsync(JSON.stringify(snapshot));
+            desktop
+              .writeWorkspaceAsync(JSON.stringify(snapshot))
+              .then((ok) => {
+                if (ok) saveFailureShown = false;
+                else reportSaveFailure();
+              })
+              .catch(() => reportSaveFailure());
           }
         }, DEBOUNCE_WRITE_MS);
       } else {
-        if (!desktop.writeWorkspace(JSON.stringify(data))) throw new Error("Workspace save failed");
+        if (desktop.writeWorkspace(JSON.stringify(data))) saveFailureShown = false;
+        else reportSaveFailure();
       }
     } else {
       (globalThis as any).localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      saveFailureShown = false;
     }
   } catch {
-    // storage full or unavailable — keep running in memory
+    reportSaveFailure();
   }
 }
 
@@ -106,6 +158,18 @@ interface StoreState {
   data: WorkspaceData;
   undoStack: WorkspaceData[];
   hydrated: boolean;
+  loadError: string | null;
+  restoreFromBackup: () => Promise<boolean>;
+  dismissLoadError: () => void;
+
+  // Search state
+  searchQuery: SearchQuery;
+  searchResults: SearchResult[];
+  searchActive: boolean;
+
+  // Quick capture overlay
+  captureOpen: boolean;
+  setCaptureOpen: (open: boolean) => void;
 
   hydrate: () => void;
   replaceAll: (data: WorkspaceData) => void;
@@ -129,6 +193,11 @@ interface StoreState {
 
   addTask: (input: Partial<Task> & { title: string }) => Task;
   updateTask: (id: string, patch: Partial<Task>) => void;
+  addSubtask: (taskId: string, input: Partial<Task> & { title: string }) => Task;
+  removeSubtask: (taskId: string, subtaskId: string) => void;
+  reorderSubtasks: (taskId: string, subtasks: Task[]) => void;
+  toggleTaskDependency: (taskId: string, depId: string, enabled: boolean) => void;
+  clearTaskDependencies: (taskId: string) => void;
 
   addNote: (input: Partial<Note> & { title: string }) => Note;
   updateNote: (id: string, patch: Partial<Note>) => void;
@@ -146,6 +215,15 @@ interface StoreState {
   removeTag: (tag: string) => boolean;
 
   autoArchiveDoneTasks: () => number;
+
+  // New: export and import
+  exportWorkspace: (format: "json" | "csv" | "md", scope?: ItemType[]) => void;
+  importWorkspace: (file: File) => Promise<boolean>;
+
+  // New: search
+  setSearchQuery: (query: Partial<SearchQuery>) => void;
+  runSearch: () => SearchResult[];
+  clearSearch: () => void;
 }
 
 function stamp<T extends object>(
@@ -176,10 +254,48 @@ export const useStore = create<StoreState>((set, get) => {
     data: emptyWorkspace(),
     undoStack: [],
     hydrated: false,
+    loadError: null,
+    searchQuery: emptySearchQuery(),
+    searchResults: [],
+    searchActive: false,
+    captureOpen: false,
+
+    setCaptureOpen: (open) => set({ captureOpen: open }),
 
     hydrate: () => {
       if (get().hydrated) return;
-      set({ data: loadWorkspace(), hydrated: true });
+      const { data, error } = loadWorkspace();
+      set({ data, hydrated: true, loadError: error });
+    },
+
+    restoreFromBackup: async () => {
+      const desktop = bridge();
+      if (!desktop?.listBackups || !desktop.readBackup) return false;
+      try {
+        const entries = await desktop.listBackups();
+        for (const entry of entries) {
+          const raw = await desktop.readBackup(entry.name);
+          if (!raw) continue;
+          try {
+            const data = normalizeWorkspace(parseBackup(raw));
+            persistenceBlocked = false;
+            saveFailureShown = false;
+            set({ data, loadError: null, undoStack: [] });
+            persist(data);
+            return true;
+          } catch {
+            // This snapshot is also damaged — try the next one.
+          }
+        }
+      } catch {}
+      return false;
+    },
+
+    dismissLoadError: () => {
+      persistenceBlocked = false;
+      const data = get().data;
+      set({ loadError: null });
+      persist(data);
     },
 
     replaceAll: (data) => commit(() => data),
@@ -199,7 +315,13 @@ export const useStore = create<StoreState>((set, get) => {
     setOnboarded: () => commit((d) => ({ ...d, onboarded: true }), false),
 
     dismissMatch: (key) =>
-      commit((d) => ({ ...d, dismissedMatches: [...d.dismissedMatches, key] }), false),
+      commit(
+        (d) => ({
+          ...d,
+          dismissedMatches: [...d.dismissedMatches.filter((k) => k !== key), key].slice(-500),
+        }),
+        false,
+      ),
 
     addLink: (input) => {
       const link: LinkItem = stamp({
@@ -330,8 +452,9 @@ export const useStore = create<StoreState>((set, get) => {
       })),
 
     addTask: (input) => {
+      const id = uid();
       const task: Task = stamp({
-        id: uid(),
+        id,
         title: input.title,
         details: input.details ?? "",
         status: input.status ?? "todo",
@@ -339,6 +462,13 @@ export const useStore = create<StoreState>((set, get) => {
         dueDate: input.dueDate ?? null,
         parent: input.parent ?? null,
         completedAt: input.completedAt ?? null,
+        tags: input.tags ?? [],
+        subtasks: (input.subtasks ?? []).map((s) => ({
+          ...normalizeTask(s),
+          parent: { type: "task", id },
+        })),
+        dependencies: input.dependencies ?? [],
+        recurrence: input.recurrence ?? "none",
       });
       commit((d) => ({ ...d, tasks: [task, ...d.tasks] }));
       return task;
@@ -464,6 +594,70 @@ export const useStore = create<StoreState>((set, get) => {
       });
     },
 
+    // --- Task subtasks & dependencies ---
+    addSubtask: (taskId, input) => {
+      const title = input.title ?? "Untitled subtask";
+      const subtask: Task = stamp({
+        id: uid(),
+        title,
+        details: input.details ?? "",
+        status: "todo" as TaskStatus,
+        priority: input.priority ?? "medium",
+        dueDate: input.dueDate ?? null,
+        parent: { type: "task", id: taskId },
+        completedAt: null,
+        tags: input.tags ?? [],
+        subtasks: [],
+        dependencies: [],
+        recurrence: "none",
+      });
+      commit((d) => ({
+        ...d,
+        tasks: d.tasks.map((t) =>
+          t.id === taskId ? { ...t, subtasks: [...t.subtasks, subtask], updatedAt: nowIso() } : t,
+        ),
+      }));
+      return subtask;
+    },
+
+    removeSubtask: (taskId, subtaskId) =>
+      commit((d) => ({
+        ...d,
+        tasks: d.tasks.map((t) =>
+          t.id === taskId
+            ? { ...t, subtasks: t.subtasks.filter((s) => s.id !== subtaskId), updatedAt: nowIso() }
+            : t,
+        ),
+      })),
+
+    reorderSubtasks: (taskId, subtasks) =>
+      commit((d) => ({
+        ...d,
+        tasks: d.tasks.map((t) =>
+          t.id === taskId ? { ...t, subtasks, updatedAt: nowIso() } : t,
+        ),
+      })),
+
+    toggleTaskDependency: (taskId, depId, enabled) => {
+      const ref: ParentRef = { type: "task", id: depId };
+      const toggle = (task: Task): Task => {
+        if (task.id !== taskId) return task;
+        const depIdSet = new Set(task.dependencies.map((d) => d.id));
+        const deps = enabled
+          ? [...task.dependencies, ref]
+          : task.dependencies.filter((d) => d.id !== depId);
+        return { ...task, dependencies: deps, updatedAt: nowIso() };
+      };
+      commit((d) => ({ ...d, tasks: d.tasks.map(toggle) }));
+    },
+
+    clearTaskDependencies: (taskId) =>
+      commit((d) => ({
+        ...d,
+        tasks: d.tasks.map((t) =>
+          t.id === taskId ? { ...t, dependencies: [], updatedAt: nowIso() } : t,
+        ),
+      })),
     autoArchiveDoneTasks: () => {
       const { data } = get();
       const days = data.settings.autoArchiveDoneTasksDays;
@@ -487,10 +681,125 @@ export const useStore = create<StoreState>((set, get) => {
       );
       return due.length;
     },
+    exportWorkspace: (format, scope) => {
+      const data = get().data;
+      const include = (t: ItemType) => !scope || scope.length === 0 || scope.includes(t);
+      type ExportItem =
+        | ({ type: "link" } & LinkItem)
+        | ({ type: "tool" } & Tool)
+        | ({ type: "task" } & Task)
+        | ({ type: "note" } & Note)
+        | ({ type: "reminder" } & Reminder);
+      const allItems: ExportItem[] = [
+        ...(include("link") ? data.links.map((l) => ({ type: "link" as const, ...l })) : []),
+        ...(include("tool") ? data.tools.map((t) => ({ type: "tool" as const, ...t })) : []),
+        ...(include("task") ? data.tasks.map((t) => ({ type: "task" as const, ...normalizeTask(t) })) : []),
+        ...(include("note") ? data.notes.map((n) => ({ type: "note" as const, ...n })) : []),
+        ...(include("reminder") ? data.reminders.map((r) => ({ type: "reminder" as const, ...r })) : []),
+      ];
+      const base = `waymark-export-${today()}`;
+      if (format === "json") {
+        downloadTextFile(`${base}.json`, serializeWorkspace(data));
+        return;
+      }
+      if (format === "csv") {
+        const cell = (v: string) => `"${v.replace(/"/g, '""')}"`;
+        const header = ["Type", "Title", "URL", "Description", "Due date", "Status", "Tags", "Priority", "Recurrence"];
+        const rows = allItems.map((item): string[] => {
+          switch (item.type) {
+            case "link":
+              return [item.type, item.title, item.url, item.description, "", item.status, item.tags.join("; "), "", ""];
+            case "tool":
+              return [item.type, item.name, item.url, item.description, "", item.status, item.tags.join("; "), "", ""];
+            case "task":
+              return [item.type, item.title, "", item.details, item.dueDate ?? "", item.status, item.tags.join("; "), item.priority, item.recurrence];
+            case "note":
+              return [item.type, item.title, "", item.body, "", item.pinned ? "pinned" : "", item.tags.join("; "), "", ""];
+            case "reminder":
+              return [item.type, item.title, "", item.message, item.remindAt, item.done ? "done" : "pending", "", "", item.repeat];
+          }
+        });
+        const csv = [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
+        downloadTextFile(`${base}.csv`, csv, "text/csv");
+        return;
+      }
+      if (format === "md") {
+        const lines: string[] = ["# Waymark export", "", `Exported: ${new Date().toISOString()}`, ""];
+        for (const item of allItems) {
+          switch (item.type) {
+            case "link":
+              lines.push(`## Link: ${item.title}`, "", item.url);
+              if (item.description) lines.push("", item.description);
+              if (item.tags.length) lines.push("", `Tags: ${item.tags.join(", ")}`);
+              lines.push("");
+              break;
+            case "tool":
+              lines.push(`## Tool: ${item.name}`, "");
+              if (item.url) lines.push(item.url, "");
+              if (item.description) lines.push(item.description, "");
+              if (item.tags.length) lines.push(`Tags: ${item.tags.join(", ")}`, "");
+              break;
+            case "task":
+              lines.push(`## Task: ${item.title}`, "");
+              if (item.details) lines.push(item.details, "");
+              if (item.dueDate) lines.push(`Due: ${item.dueDate}`);
+              lines.push(`Status: ${item.status} · Priority: ${item.priority}`);
+              if (item.recurrence !== "none") lines.push(`Recurring: ${item.recurrence}`);
+              if (item.dependencies.length) lines.push(`Depends on: ${item.dependencies.map((d) => d.id).join(", ")}`);
+              if (item.tags.length) lines.push(`Tags: ${item.tags.join(", ")}`);
+              if (item.subtasks.length) {
+                lines.push("", "Subtasks:");
+                for (const s of item.subtasks) lines.push(`- [${s.status === "done" ? "x" : " "}] ${s.title}`);
+              }
+              lines.push("");
+              break;
+            case "note":
+              lines.push(`## Note: ${item.title}`, "");
+              if (item.body) lines.push(item.body, "");
+              if (item.tags.length) lines.push(`Tags: ${item.tags.join(", ")}`, "");
+              break;
+            case "reminder":
+              lines.push(`## Reminder: ${item.title}`, "");
+              if (item.message) lines.push(item.message, "");
+              lines.push(`Remind at: ${item.remindAt}`);
+              if (item.repeat !== "none") lines.push(`Repeat: ${item.repeat}`);
+              lines.push("");
+              break;
+          }
+        }
+        downloadTextFile(`${base}.md`, lines.join("\n"), "text/markdown");
+        return;
+      }
+    },
+    importWorkspace: async (file) => {
+      try {
+        const text = await file.text();
+        const data = normalizeWorkspace(parseBackup(text));
+        const confirmed = confirm(
+          `Replace your current workspace with this import?\n\nThis overwrites all existing items with ${data.links.length} links, ${data.tools.length} tools, ${data.tasks.length} tasks, ${data.notes.length} notes and ${data.reminders.length} reminders.`,
+        );
+        if (!confirmed) return false;
+        get().replaceAll(data);
+        return true;
+      } catch (err) {
+        alert("Failed to import file: " + (err instanceof Error ? err.message : String(err)));
+        return false;
+      }
+    },
+    setSearchQuery: (patch) =>
+      set((s) => ({
+        searchQuery: { ...s.searchQuery, ...patch },
+      })),
+    clearSearch: () =>
+      set({ searchQuery: emptySearchQuery(), searchResults: [], searchActive: false }),
+    runSearch: () => {
+      const { searchQuery, data } = get();
+      const results = runUnifiedSearch(searchQuery, data);
+      set({ searchResults: results, searchActive: true });
+      return results;
+    },
   };
 });
-
-/** Convenience selectors */
 export function useActiveLinks(): LinkItem[] {
   return useStore((s) => s.data.links).filter((l) => !l.archivedAt);
 }
@@ -551,7 +860,18 @@ export function renameTagEverywhere(data: WorkspaceData, from: string, to: strin
   const changed =
     data.links.some((l) => has(l.tags)) || data.tools.some((t) => has(t.tags)) || data.notes.some((n) => has(n.tags));
   if (!changed) return null;
-  const map = (tags: string[]) => tags.map((t) => (t.toLowerCase() === lower ? target : t));
+  const map = (tags: string[]) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of tags) {
+      const next = t.toLowerCase() === lower ? target : t;
+      const key = next.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(next);
+    }
+    return out;
+  };
   return {
     ...data,
     links: data.links.map((l) => (has(l.tags) ? { ...l, tags: map(l.tags) } : l)),

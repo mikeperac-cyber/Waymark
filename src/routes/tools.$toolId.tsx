@@ -18,17 +18,15 @@ import { ToolDialog, TaskDialog, NoteDialog, ReminderDialog } from "@/components
 
 export function ToolPage() {
   const { toolId = "" } = useParams({ strict: false }) as { toolId?: string };
-  const {
-    data,
-    addStep,
-    toggleStep,
-    removeStep,
-    reorderSteps,
-    updateTool,
-    updateTask,
-    updateLink,
-    archiveItem,
-  } = useStore();
+  const data = useStore((s) => s.data);
+  const addStep = useStore((s) => s.addStep);
+  const toggleStep = useStore((s) => s.toggleStep);
+  const removeStep = useStore((s) => s.removeStep);
+  const reorderSteps = useStore((s) => s.reorderSteps);
+  const updateTool = useStore((s) => s.updateTool);
+  const updateTask = useStore((s) => s.updateTask);
+  const updateLink = useStore((s) => s.updateLink);
+  const archiveItem = useStore((s) => s.archiveItem);
   const tool = data.tools.find((t) => t.id === toolId);
   const [step, setStep] = useState("");
   const [dialog, setDialog] = useState("");

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage, globalShortcut, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage, globalShortcut } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -7,10 +7,18 @@ let window = null;
 let tray = null;
 let quitting = false;
 let closeToTray = true;
-let latestWorkspacePayload = null;
+// Last payload known to be on disk (read cache); only updated after a successful write.
+let latestPersistedPayload = null;
+// Newest payload handed to the writer; used to coalesce stale queued writes.
+let latestQueuedPayload = null;
 let writeChain = Promise.resolve(true);
+let tmpCounter = 0;
 
 app.setName("Waymark");
+// Opt-in profile override for clean-profile testing and portable use.
+if (process.env.WAYMARK_USER_DATA) {
+  app.setPath("userData", process.env.WAYMARK_USER_DATA);
+}
 if (process.platform === "win32") {
   app.setAppUserModelId("com.waymark.desktop");
 }
@@ -22,20 +30,36 @@ function extractUrlArg(argv) {
   return null;
 }
 
+function tmpPathFor(targetPath) {
+  tmpCounter += 1;
+  return `${targetPath}.${process.pid}-${tmpCounter}.tmp`;
+}
+
 function validateWorkspaceJson(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 50 * 1024 * 1024) {
     throw new Error("Invalid workspace payload");
   }
-  JSON.parse(value);
+  const parsed = JSON.parse(value);
+  const data = parsed && typeof parsed === "object" && parsed.data ? parsed.data : parsed;
+  if (!data || typeof data !== "object") throw new Error("Invalid workspace payload");
+  for (const key of ["links", "tools", "tasks", "notes", "reminders"]) {
+    if (!Array.isArray(data[key])) throw new Error("Invalid workspace payload");
+  }
 }
 
 function writeWorkspaceSync(dataPath, value) {
+  let tmpPath = null;
   try {
     validateWorkspaceJson(value);
-    latestWorkspacePayload = value;
     fs.mkdirSync(path.dirname(dataPath), { recursive: true });
-    const tmpPath = `${dataPath}.tmp`;
-    fs.writeFileSync(tmpPath, value, "utf8");
+    tmpPath = tmpPathFor(dataPath);
+    const fd = fs.openSync(tmpPath, "w");
+    try {
+      fs.writeFileSync(fd, value, "utf8");
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     try {
       fs.renameSync(tmpPath, dataPath);
     } catch {
@@ -44,8 +68,16 @@ function writeWorkspaceSync(dataPath, value) {
         fs.unlinkSync(tmpPath);
       } catch {}
     }
+    latestPersistedPayload = value;
+    // Invalidate any in-flight async write carrying an older payload.
+    latestQueuedPayload = value;
     return true;
   } catch {
+    if (tmpPath) {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {}
+    }
     return false;
   }
 }
@@ -56,22 +88,36 @@ function queueWorkspaceWrite(dataPath, value) {
   } catch {
     return Promise.resolve(false);
   }
-  latestWorkspacePayload = value;
+  latestQueuedPayload = value;
   writeChain = writeChain.then(async () => {
     // Coalesce intermediate writes if a newer payload arrived while waiting
-    if (latestWorkspacePayload !== value) return true;
+    if (latestQueuedPayload !== value) return true;
+    let tmpPath = null;
     try {
       await fsp.mkdir(path.dirname(dataPath), { recursive: true });
-      const tmpPath = `${dataPath}.tmp`;
-      await fsp.writeFile(tmpPath, value, "utf8");
+      tmpPath = tmpPathFor(dataPath);
+      const handle = await fsp.open(tmpPath, "w");
+      try {
+        await handle.writeFile(value, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      // A sync flush (e.g. beforeunload) may have written newer data meanwhile.
+      if (latestQueuedPayload !== value) {
+        await fsp.unlink(tmpPath).catch(() => {});
+        return true;
+      }
       try {
         await fsp.rename(tmpPath, dataPath);
       } catch {
         await fsp.copyFile(tmpPath, dataPath);
         await fsp.unlink(tmpPath).catch(() => {});
       }
+      latestPersistedPayload = value;
       return true;
     } catch {
+      if (tmpPath) await fsp.unlink(tmpPath).catch(() => {});
       return false;
     }
   });
@@ -128,7 +174,7 @@ if (!app.requestSingleInstanceLock()) {
 
     ipcMain.on("workspace:read", (event) => {
       try {
-        event.returnValue = latestWorkspacePayload ?? fs.readFileSync(dataPath, "utf8");
+        event.returnValue = latestPersistedPayload ?? fs.readFileSync(dataPath, "utf8");
       } catch {
         event.returnValue = null;
       }
@@ -145,18 +191,38 @@ if (!app.requestSingleInstanceLock()) {
     /* ---------- Automatic backups (rolling snapshots) ---------- */
     const backupsDir = path.join(userDataDir, "backups");
     const BACKUP_KEEP = 10;
+    let backupChain = Promise.resolve(true);
 
     async function writeBackup(value) {
       await fsp.mkdir(backupsDir, { recursive: true });
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      const backupPath = path.join(backupsDir, `workspace-${stamp}.json`);
-      await fsp.writeFile(backupPath, value, "utf8");
-      const entries = (await fsp.readdir(backupsDir))
-        .filter((f) => f.startsWith("workspace-") && f.endsWith(".json"))
-        .sort();
-      while (entries.length > BACKUP_KEEP) {
-        const oldest = entries.shift();
-        if (oldest) await fsp.unlink(path.join(backupsDir, oldest)).catch(() => {});
+      let backupPath = path.join(backupsDir, `workspace-${stamp}.json`);
+      let suffix = 1;
+      while (fs.existsSync(backupPath)) {
+        backupPath = path.join(backupsDir, `workspace-${stamp}-${suffix++}.json`);
+      }
+      const tmpPath = tmpPathFor(backupPath);
+      const handle = await fsp.open(tmpPath, "w");
+      try {
+        await handle.writeFile(value, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await fsp.rename(tmpPath, backupPath);
+      const entries = await fsp.readdir(backupsDir);
+      const snapshots = [];
+      for (const name of entries) {
+        if (!name.startsWith("workspace-") || !name.endsWith(".json")) continue;
+        try {
+          const stat = await fsp.stat(path.join(backupsDir, name));
+          snapshots.push({ name, mtime: stat.mtimeMs });
+        } catch {}
+      }
+      snapshots.sort((a, b) => a.mtime - b.mtime);
+      while (snapshots.length > BACKUP_KEEP) {
+        const oldest = snapshots.shift();
+        if (oldest) await fsp.unlink(path.join(backupsDir, oldest.name)).catch(() => {});
       }
       return true;
     }
@@ -164,10 +230,11 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("backup:write", (_event, value) => {
       try {
         validateWorkspaceJson(value);
-        return writeBackup(value).catch(() => false);
       } catch {
         return false;
       }
+      backupChain = backupChain.then(() => writeBackup(value)).catch(() => false);
+      return backupChain;
     });
 
     ipcMain.handle("backup:list", async () => {

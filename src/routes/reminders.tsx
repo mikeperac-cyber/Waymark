@@ -7,7 +7,9 @@ import { PageHeader, Button, EmptyState, inputCls } from "@/components/common";
 import { ReminderDialog } from "@/components/dialogs";
 
 export function RemindersPage() {
-  const { data, updateReminder, archiveItem } = useStore();
+  const data = useStore((s) => s.data);
+  const updateReminder = useStore((s) => s.updateReminder);
+  const archiveItem = useStore((s) => s.archiveItem);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Reminder | null>(null);
   const [filter, setFilter] = useState("pending");

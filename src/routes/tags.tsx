@@ -6,7 +6,9 @@ import { useStore, collectTags } from "@/lib/store";
 import { PageHeader, Button, EmptyState, inputCls, ConfirmDialog } from "@/components/common";
 
 export function TagsPage() {
-  const { data, renameTag, removeTag } = useStore();
+  const data = useStore((s) => s.data);
+  const renameTag = useStore((s) => s.renameTag);
+  const removeTag = useStore((s) => s.removeTag);
   const tags = useMemo(() => collectTags(data), [data]);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string | null>(null);

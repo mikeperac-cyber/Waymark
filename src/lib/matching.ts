@@ -1,26 +1,35 @@
 import type { LinkItem, Tool, Note, WorkspaceData, ID, ParentRef, ItemType } from "./types";
 import { normalizeUrl, rootDomain, hostOf } from "./url";
-import { bigrams, diceFromSets, jaccardFromSets, tokens, titleSimilarity, normalizeText } from "./similarity";
+import {
+  bigrams,
+  diceFromSets,
+  jaccardFromSets,
+  tokens,
+  normalizeText,
+  numericSignature,
+} from "./similarity";
 
-/** Avoid treating two different short strings as identical because both have no bigrams. */
-function safeTitleSimilarity(a: string, b: string): number {
-  const normalizedA = normalizeText(a);
-  const normalizedB = normalizeText(b);
-  if (!normalizedA || !normalizedB) return 0;
-  if (normalizedA === normalizedB) return 1;
-  if (!bigrams(normalizedA).size || !bigrams(normalizedB).size) return 0;
-  return titleSimilarity(a, b);
+interface NameIndex {
+  norm: string;
+  bigrams: Set<string>;
+  tokens: Set<string>;
+  numbers: string;
 }
 
-function safeTextDice(a: string, b: string): number {
-  const normalizedA = normalizeText(a);
-  const normalizedB = normalizeText(b);
-  if (!normalizedA || !normalizedB) return 0;
-  if (normalizedA === normalizedB) return 1;
-  const aBigrams = bigrams(normalizedA);
-  const bBigrams = bigrams(normalizedB);
-  if (!aBigrams.size || !bBigrams.size) return 0;
-  return diceFromSets(aBigrams, bBigrams);
+function indexName(s: string): NameIndex {
+  return {
+    norm: normalizeText(s),
+    bigrams: bigrams(s),
+    tokens: new Set(tokens(s)),
+    numbers: numericSignature(s),
+  };
+}
+
+function indexedTitleSimilarity(a: NameIndex, b: NameIndex): number {
+  if (!a.norm || !b.norm) return 0;
+  if (a.norm === b.norm) return 1;
+  if (!a.bigrams.size || !b.bigrams.size) return 0;
+  return Math.max(diceFromSets(a.bigrams, b.bigrams), jaccardFromSets(a.tokens, b.tokens));
 }
 
 export interface DuplicatePair {
@@ -43,6 +52,7 @@ interface IndexedLink {
   domain: string;
   titleBigrams: Set<string>;
   titleTokens: Set<string>;
+  titleNumbers: string;
 }
 
 /** Find duplicate or near-duplicate links with precomputed indices and O(1) dismissal lookup. */
@@ -90,6 +100,7 @@ export function findDuplicateLinks(links: LinkItem[], dismissed: string[]): Dupl
         domain,
         titleBigrams: bigrams(l.title),
         titleTokens: new Set(tokens(l.title)),
+        titleNumbers: numericSignature(l.title),
       });
     }
   }
@@ -133,6 +144,8 @@ export function findDuplicateLinks(links: LinkItem[], dismissed: string[]): Dupl
         const b = group[j]!;
         const key = pairKey(a.item.id, b.item.id);
         if (seen.has(key) || dismissedSet.has(key)) continue;
+        // "Unit 1" and "Unit 2" are different lessons, not duplicates.
+        if (a.titleNumbers !== b.titleNumbers) continue;
         const score = Math.max(
           diceFromSets(a.titleBigrams, b.titleBigrams),
           jaccardFromSets(a.titleTokens, b.titleTokens),
@@ -313,14 +326,18 @@ export function findDuplicateTools(tools: Tool[], dismissed: string[]): ToolDupl
   }
 
   // Name-similar pairs, only for tools without a matching URL group
+  const nameIndex = active.map((t) => indexName(t.name));
   for (let i = 0; i < active.length; i++) {
     const a = active[i]!;
+    const ai = nameIndex[i]!;
     for (let j = i + 1; j < active.length; j++) {
       const b = active[j]!;
       const key = `tool:${pairKey(a.id, b.id)}`;
       if (seen.has(key)) continue;
       if (dismissedSet.has(key)) continue;
-      const sim = safeTitleSimilarity(a.name, b.name);
+      const bi = nameIndex[j]!;
+      if (ai.numbers !== bi.numbers) continue;
+      const sim = indexedTitleSimilarity(ai, bi);
       if (sim >= 0.85) {
         pairs.push({ a, b, score: sim, reason: "Very similar names" });
       }
@@ -344,9 +361,16 @@ export function findDuplicateNotes(notes: Note[], dismissed: string[]): NoteDupl
   const dismissedSet = new Set(dismissed);
   const pairs: NoteDuplicatePair[] = [];
 
-  const prepared = active.map((n) => ({
-    note: n,
-  }));
+  const prepared = active.map((n) => {
+    const text = `${n.title} ${n.body}`;
+    return {
+      note: n,
+      title: indexName(n.title),
+      textNorm: normalizeText(text),
+      textBigrams: bigrams(text),
+      textNumbers: numericSignature(text),
+    };
+  });
 
   for (let i = 0; i < prepared.length; i++) {
     const a = prepared[i]!;
@@ -355,9 +379,16 @@ export function findDuplicateNotes(notes: Note[], dismissed: string[]): NoteDupl
       const key = `note:${pairKey(a.note.id, b.note.id)}`;
       if (dismissedSet.has(key)) continue;
 
-      const titleSim = safeTitleSimilarity(a.note.title, b.note.title);
-      const bodySim = safeTextDice(`${a.note.title} ${a.note.body}`, `${b.note.title} ${b.note.body}`);
-      if ((!a.note.title.trim() || !b.note.title.trim()) ? bodySim < 0.9 : titleSim < 0.85) continue;
+      const untitled = !a.note.title.trim() || !b.note.title.trim();
+      if (untitled ? a.textNumbers !== b.textNumbers : a.title.numbers !== b.title.numbers) continue;
+
+      const titleSim = indexedTitleSimilarity(a.title, b.title);
+      let bodySim: number;
+      if (!a.textNorm || !b.textNorm) bodySim = 0;
+      else if (a.textNorm === b.textNorm) bodySim = 1;
+      else if (!a.textBigrams.size || !b.textBigrams.size) bodySim = 0;
+      else bodySim = diceFromSets(a.textBigrams, b.textBigrams);
+      if (untitled ? bodySim < 0.9 : titleSim < 0.85) continue;
 
       const sameBody = a.note.body === b.note.body;
       const finalBodySim = sameBody ? 1 : bodySim;

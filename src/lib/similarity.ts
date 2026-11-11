@@ -37,7 +37,13 @@ export function normalizeText(s: string): string {
 export function tokens(s: string): string[] {
   return normalizeText(s)
     .split(" ")
-    .filter((t) => t.length > 1 && !STOP_WORDS.has(t));
+    // Keep single-digit tokens: "Unit 1" and "Unit 2" are different items.
+    .filter((t) => (t.length > 1 || /^\p{N}+$/u.test(t)) && !STOP_WORDS.has(t));
+}
+
+/** Ordered digit runs, e.g. "Unit 12 lesson 3" → "12,3". Empty when no digits. */
+export function numericSignature(s: string): string {
+  return (normalizeText(s).match(/\p{N}+/gu) ?? []).join(",");
 }
 
 export function bigrams(s: string): Set<string> {

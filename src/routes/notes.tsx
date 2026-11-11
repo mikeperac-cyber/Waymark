@@ -6,7 +6,9 @@ import { PageHeader, Button, EmptyState, inputCls, Tag, useDebounced } from "@/c
 import { NoteDialog } from "@/components/dialogs";
 
 export function NotesPage() {
-  const { data, updateNote, archiveItem } = useStore();
+  const data = useStore((s) => s.data);
+  const updateNote = useStore((s) => s.updateNote);
+  const archiveItem = useStore((s) => s.archiveItem);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebounced(query);
   const [open, setOpen] = useState(false);

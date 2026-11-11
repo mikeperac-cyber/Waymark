@@ -20,7 +20,9 @@ export function QuickCapture({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { addLink, addTask, addNote } = useStore();
+  const addLink = useStore((s) => s.addLink);
+  const addTask = useStore((s) => s.addTask);
+  const addNote = useStore((s) => s.addNote);
   const [kind, setKind] = useState<CaptureKind>("link");
   const [text, setText] = useState("");
   const [tags, setTags] = useState<string[]>([]);

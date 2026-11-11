@@ -6,7 +6,9 @@ import { COLLECTION, ITEM_LABEL } from "@/lib/types";
 import { PageHeader, Button, EmptyState, ConfirmDialog, inputCls, useDebounced } from "@/components/common";
 
 export function ArchivePage() {
-  const { data, restoreItem, deleteItem } = useStore();
+  const data = useStore((s) => s.data);
+  const restoreItem = useStore((s) => s.restoreItem);
+  const deleteItem = useStore((s) => s.deleteItem);
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebounced(query);

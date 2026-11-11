@@ -67,7 +67,8 @@ export function LinkDialog({
   link?: LinkItem | null;
   defaultUrl?: string | undefined;
 }) {
-  const { addLink, updateLink } = useStore();
+  const addLink = useStore((s) => s.addLink);
+  const updateLink = useStore((s) => s.updateLink);
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -169,7 +170,8 @@ export function ToolDialog({
   onOpenChange: (open: boolean) => void;
   tool?: Tool | null;
 }) {
-  const { addTool, updateTool } = useStore();
+  const addTool = useStore((s) => s.addTool);
+  const updateTool = useStore((s) => s.updateTool);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [description, setDescription] = useState("");
@@ -295,7 +297,8 @@ export function TaskDialog({
   task?: Task | null;
   defaultParent?: ParentRef | null;
 }) {
-  const { addTask, updateTask } = useStore();
+  const addTask = useStore((s) => s.addTask);
+  const updateTask = useStore((s) => s.updateTask);
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [priority, setPriority] = useState<Task["priority"]>("medium");
@@ -405,7 +408,8 @@ export function ReminderDialog({
   reminder?: Reminder | null;
   defaultParent?: ParentRef | null;
 }) {
-  const { addReminder, updateReminder } = useStore();
+  const addReminder = useStore((s) => s.addReminder);
+  const updateReminder = useStore((s) => s.updateReminder);
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [when, setWhen] = useState("");
@@ -513,7 +517,8 @@ export function NoteDialog({
   note?: Note | null;
   defaultParent?: ParentRef | null;
 }) {
-  const { addNote, updateNote } = useStore();
+  const addNote = useStore((s) => s.addNote);
+  const updateNote = useStore((s) => s.updateNote);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [tags, setTags] = useState<string[]>([]);
