@@ -243,29 +243,118 @@ export function Tag({ children }: { children: ReactNode }) {
 export function PageHeader({
   title,
   count,
+  description,
   actions,
   children,
 }: {
   title: string;
-  count?: number;
+  count?: number | undefined;
+  description?: string | undefined;
   actions?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="mb-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-display text-2xl font-bold tracking-tight">
-          {title}
-          {typeof count === "number" && (
-            <span className="ml-2 align-middle font-mono text-sm font-normal text-muted-foreground">
-              {count}
-            </span>
+    <div className="mb-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-2.5">
+            <h1 className="font-display text-[1.75rem] font-bold leading-[1.1] tracking-[-0.02em]">
+              {title}
+            </h1>
+            {typeof count === "number" && (
+              <span className="tabular rounded-full bg-muted px-2 py-0.5 font-mono text-xs font-medium text-muted-foreground">
+                {count}
+              </span>
+            )}
+          </div>
+          {description && (
+            <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
+              {description}
+            </p>
           )}
-        </h1>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        </div>
+        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
       {children}
     </div>
+  );
+}
+
+/** Filter / control row that sits directly under a PageHeader. */
+export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2 border-b border-border pb-3", className)}>
+      {children}
+    </div>
+  );
+}
+
+/** Static hue→class map. Tailwind scans source text, so these must be literal. */
+const HUE_CHIP: Record<string, string> = {
+  capture: "bg-section-capture-soft text-section-capture",
+  plan: "bg-section-plan-soft text-section-plan",
+  write: "bg-section-write-soft text-section-write",
+  curate: "bg-section-curate-soft text-section-curate",
+  system: "bg-section-system-soft text-section-system",
+};
+
+/** A titled content container. One border, declared once. */
+export function Panel({
+  title,
+  icon,
+  hue,
+  action,
+  children,
+  className,
+  bodyClassName,
+}: {
+  title: string;
+  icon?: ReactNode;
+  hue?: "capture" | "plan" | "write" | "curate" | "system";
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) {
+  return (
+    <section className={cn("panel flex flex-col overflow-hidden", className)}>
+      <div className="panel-head">
+        {icon && (
+          <span
+            className={cn(
+              "flex h-6 w-6 items-center justify-center rounded-md",
+              hue ? HUE_CHIP[hue] : "bg-signal-soft text-signal",
+            )}
+          >
+            {icon}
+          </span>
+        )}
+        <h2 className="font-display text-sm font-semibold tracking-[-0.01em]">{title}</h2>
+        {action && <div className="ml-auto flex items-center gap-1">{action}</div>}
+      </div>
+      <div className={cn("min-h-0 flex-1 p-2", bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+/** Shared checkbox that matches the app's single checkbox voice. */
+export function Checkbox({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <input
+      type="checkbox"
+      className="check"
+      checked={checked}
+      aria-label={label}
+      onChange={(e) => onChange(e.target.checked)}
+    />
   );
 }
 
@@ -275,20 +364,27 @@ export function EmptyState({
   body,
   actionLabel,
   onAction,
+  compact,
 }: {
   icon: ReactNode;
   title: string;
   body: string;
   actionLabel?: string | undefined;
   onAction?: (() => void) | undefined;
+  compact?: boolean;
 }) {
   return (
-    <div className="dot-grid flex flex-col items-center justify-center rounded-xl border border-dashed border-border px-6 py-16 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-signal-soft text-signal">
+    <div
+      className={cn(
+        "flex flex-col items-center justify-center rounded-xl border border-dashed border-border text-center",
+        compact ? "px-4 py-8" : "px-6 py-16",
+      )}
+    >
+      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-signal-soft text-signal">
         {icon}
       </div>
-      <h3 className="font-display text-base font-semibold">{title}</h3>
-      {body && <p className="mt-1 max-w-sm text-sm text-muted-foreground">{body}</p>}
+      <h3 className="font-display text-base font-semibold tracking-[-0.01em]">{title}</h3>
+      {body && <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted-foreground">{body}</p>}
       {actionLabel && onAction && (
         <button className={cn(btnPrimary, "mt-4")} onClick={onAction}>
           <Plus className="h-4 w-4" />

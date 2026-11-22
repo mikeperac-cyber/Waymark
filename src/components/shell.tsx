@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Command } from "cmdk";
 import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
@@ -31,6 +31,7 @@ import {
   GitBranch,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { SECTIONS } from "@/lib/sections";
 import { findDuplicateLinks, findDuplicateTools, findDuplicateNotes } from "@/lib/matching";
 import { isElectron, bridge, openUrl } from "@/lib/platform";
 import { displayUrl } from "@/lib/url";
@@ -106,31 +107,58 @@ function TitleBar() {
 
 /* ---------- Sidebar ---------- */
 
+/** Icons keyed by route. Kept literal so the nav can be driven by the registry. */
+const NAV_ICON: Record<string, ReactNode> = {
+  "/": <LayoutDashboard className="h-4 w-4" />,
+  "/links": <Link2 className="h-4 w-4" />,
+  "/tools": <Wrench className="h-4 w-4" />,
+  "/tasks": <ListChecks className="h-4 w-4" />,
+  "/board": <Columns3 className="h-4 w-4" />,
+  "/eisenhower": <Grid3x3 className="h-4 w-4" />,
+  "/dependencies": <GitBranch className="h-4 w-4" />,
+  "/reminders": <Bell className="h-4 w-4" />,
+  "/notes": <StickyNote className="h-4 w-4" />,
+  "/docs": <FileText className="h-4 w-4" />,
+  "/tags": <TagsIcon className="h-4 w-4" />,
+  "/saved-views": <Bookmark className="h-4 w-4" />,
+  "/match": <GitMerge className="h-4 w-4" />,
+  "/archive": <Archive className="h-4 w-4" />,
+  "/settings": <SettingsIcon className="h-4 w-4" />,
+};
+
 function NavItem({
   to,
   exact,
-  icon,
+  hue,
   label,
   count,
 }: {
   to: string;
-  exact?: boolean;
-  icon: ReactNode;
+  exact?: boolean | undefined;
+  hue: string;
   label: string;
-  count?: number;
+  count?: number | undefined;
 }) {
+  // Derive the active state from the router rather than Link's activeProps.
+  // activeProps only merges a className in this TanStack version: passing a
+  // data-attribute there silently does nothing, which left every item
+  // unhighlighted. Matching here also lets us set aria-current, which the
+  // navigation previously lacked entirely.
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  const active = exact ? clean === to : clean === to || clean.startsWith(to.endsWith("/") ? to : `${to}/`);
+
   return (
     <Link
       to={to}
-      activeOptions={{ exact: exact ?? false }}
-      className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-      activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground font-medium" }}
+      style={{ "--nav-hue": hue } as CSSProperties}
+      className="nav-item"
+      data-active={active ? "true" : undefined}
+      aria-current={active ? "page" : undefined}
     >
-      {icon}
+      <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[to]}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {typeof count === "number" && count > 0 && (
-        <span className="font-mono text-[11px] text-sidebar-muted">{count}</span>
-      )}
+      {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
     </Link>
   );
 }
@@ -160,14 +188,16 @@ function Sidebar({
 
   const tagCount = useMemo(() => collectTags(data).length, [data]);
 
-  const counts = useMemo(() => {
+  // One pass over the workspace, keyed by route, so every nav item can show a
+  // live count without each one re-scanning the store.
+  const counts = useMemo<Record<string, number>>(() => {
+    let archived = 0;
     let links = 0;
     let tools = 0;
     let tasks = 0;
     let reminders = 0;
     let notes = 0;
     let docs = 0;
-    let archived = 0;
 
     for (const l of data.links) {
       if (l.archivedAt) archived++;
@@ -194,8 +224,21 @@ function Sidebar({
       else docs++;
     }
 
-    return { links, tools, tasks, reminders, notes, docs, archived };
-  }, [data.links, data.tools, data.tasks, data.reminders, data.notes, data.docs]);
+    return {
+      "/links": links,
+      "/tools": tools,
+      "/tasks": tasks,
+      "/board": tasks,
+      "/eisenhower": tasks,
+      "/dependencies": tasks,
+      "/reminders": reminders,
+      "/notes": notes,
+      "/docs": docs,
+      "/tags": tagCount,
+      "/match": dupCount,
+      "/archive": archived,
+    };
+  }, [data, tagCount, dupCount]);
 
   const quickAdd: { kind: DialogKind; label: string; icon: ReactNode }[] = [
     { kind: "link", label: "New link", icon: <Link2 className="h-4 w-4" /> },
@@ -207,22 +250,33 @@ function Sidebar({
   ];
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
+    <aside className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+      <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
         <img src={logo} alt="Waymark" className="h-7 w-7 rounded-md" />
-        <div>
+        <div className="min-w-0">
           <p className="font-display text-sm font-bold leading-tight">Waymark</p>
-          <p className="text-[10px] text-sidebar-muted">{formatDate(today())}</p>
+          <p className="tabular truncate text-[10px] text-sidebar-muted">{formatDate(today())}</p>
         </div>
       </div>
 
-      <div className="relative px-3 py-2">
+      {/* One control row: the primary action plus search, at different weights
+          so neither competes. The old layout stacked two full-width rows. */}
+      <div className="relative flex items-stretch gap-1.5 px-3 pb-3">
         <button
           onClick={() => setAddOpen((v) => !v)}
-          className="flex w-full items-center justify-center gap-1.5 rounded-md bg-sidebar-primary px-3 py-1.5 text-sm font-medium text-sidebar-primary-foreground transition-colors hover:brightness-110"
+          aria-expanded={addOpen}
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-md bg-sidebar-primary px-3 py-1.5 text-sm font-medium text-sidebar-primary-foreground transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <Plus className="h-4 w-4" />
           Quick add
+        </button>
+        <button
+          onClick={onSearch}
+          title="Search everything (Ctrl K)"
+          aria-label="Search everything"
+          className="flex w-9 items-center justify-center rounded-md border border-sidebar-border text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        >
+          <Search className="h-4 w-4" />
         </button>
         {addOpen && (
           <>
@@ -246,71 +300,30 @@ function Sidebar({
         )}
       </div>
 
-      <button
-        onClick={onSearch}
-        className="mx-3 mb-2 flex items-center gap-2 rounded-md border border-sidebar-border px-2.5 py-1.5 text-sm text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-      >
-        <Search className="h-3.5 w-3.5" />
-        <span className="flex-1 text-left">Search…</span>
-        <span className="sidebar-kbd">Ctrl K</span>
-      </button>
-
-      <nav className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-3">
-        <NavItem to="/" exact icon={<LayoutDashboard className="h-4 w-4" />} label="Dashboard" />
-        <NavItem to="/links" icon={<Link2 className="h-4 w-4" />} label="Links" count={counts.links} />
-        <NavItem to="/tools" icon={<Wrench className="h-4 w-4" />} label="Tools" count={counts.tools} />
-        <NavItem to="/tasks" icon={<ListChecks className="h-4 w-4" />} label="Tasks" count={counts.tasks} />
-        <NavItem
-          to="/board"
-          icon={<Columns3 className="h-4 w-4" />}
-          label="Task board"
-        />
-        <NavItem
-          to="/eisenhower"
-          icon={<Grid3x3 className="h-4 w-4" />}
-          label="Eisenhower"
-        />
-        <NavItem
-          to="/dependencies"
-          icon={<GitBranch className="h-4 w-4" />}
-          label="Dependencies"
-        />
-        <NavItem
-          to="/reminders"
-          icon={<Bell className="h-4 w-4" />}
-          label="Reminders"
-          count={counts.reminders}
-        />
-        <NavItem
-          to="/notes"
-          icon={<StickyNote className="h-4 w-4" />}
-          label="Notes"
-          count={counts.notes}
-        />
-        <NavItem
-          to="/docs"
-          icon={<FileText className="h-4 w-4" />}
-          label="Documents"
-          count={counts.docs}
-        />
-        <NavItem to="/tags" icon={<TagsIcon className="h-4 w-4" />} label="Tags" count={tagCount} />
-        <NavItem to="/saved-views" icon={<Bookmark className="h-4 w-4" />} label="Saved Views" />
-        <div className="my-2 border-t border-sidebar-border" />
-        <NavItem
-          to="/match"
-          icon={<GitMerge className="h-4 w-4" />}
-          label="Match & Merge"
-          count={dupCount}
-        />
-        <NavItem
-          to="/archive"
-          icon={<Archive className="h-4 w-4" />}
-          label="Archive"
-          count={counts.archived}
-        />
+      <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+        {SECTIONS.map((section) => (
+          <div key={section.id} className="mb-3 last:mb-0">
+            <div className="nav-section" style={{ "--nav-hue": section.railHue } as CSSProperties}>
+              <span className="nav-section-dot" />
+              {section.label}
+            </div>
+            <div className="space-y-px">
+              {section.routes.map((route) => (
+                <NavItem
+                  key={route.to}
+                  to={route.to}
+                  exact={route.exact}
+                  hue={section.railHue}
+                  label={route.label}
+                  count={counts[route.to]}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
       </nav>
 
-      <div className="space-y-0.5 border-t border-sidebar-border p-3">
+      <div className="border-t border-sidebar-border p-3">
         <button
           onClick={() => {
             if (useStore.getState().canUndo()) {
@@ -318,13 +331,15 @@ function Sidebar({
               toast("Undone");
             }
           }}
-          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+          className="nav-item w-full"
+          style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}
         >
-          <Undo2 className="h-4 w-4" />
+          <span className="nav-icon flex shrink-0 items-center">
+            <Undo2 className="h-4 w-4" />
+          </span>
           <span className="flex-1 text-left">Undo</span>
           <span className="sidebar-kbd">Ctrl Z</span>
         </button>
-        <NavItem to="/settings" icon={<SettingsIcon className="h-4 w-4" />} label="Settings" />
       </div>
     </aside>
   );
@@ -343,6 +358,25 @@ function Palette({
 }) {
   const navigate = useNavigate();
   const data = useStore((s) => s.data);
+
+  // Harden the overlay: Escape closes it and the workspace behind it must not
+  // scroll. Before this, the palette was a bare div with no exit key.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onOpenChange(false);
+      }
+    };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onOpenChange]);
 
   if (!open) return null;
 
@@ -366,6 +400,9 @@ function Palette({
   return (
     <div
       className="fixed inset-0 z-50 bg-ink/40 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
       onClick={() => onOpenChange(false)}
     >
       <div
@@ -446,31 +483,40 @@ function Palette({
               </Command.Item>
             </Command.Group>
 
-            <Command.Group heading={<span className="eyebrow px-2.5">Go to</span>}>
-              {[
-                ["/", "Dashboard"],
-                ["/links", "Links"],
-                ["/tools", "Tools"],
-                ["/tasks", "Tasks"],
-                ["/reminders", "Reminders"],
-                ["/notes", "Notes"],
-                ["/docs", "Documents"],
-                ["/match", "Match & Merge"],
-                ["/archive", "Archive"],
-                ["/settings", "Settings"],
-              ].map(([to, label]) => (
-                <Command.Item
-                  key={to}
-                  value={`go to ${label}`}
-                  onSelect={() => {
-                    if (to) go(to);
-                  }}
-                  className={itemCls}
-                >
-                  <LayoutDashboard className="h-4 w-4 text-muted-foreground" /> {label}
-                </Command.Item>
-              ))}
-            </Command.Group>
+            {SECTIONS.map((section) => (
+              <Command.Group
+                key={section.id}
+                heading={
+                  <span className="flex items-center gap-1.5 px-2.5">
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
+                      style={{ background: section.hue }}
+                    />
+                    <span className="eyebrow">{section.label}</span>
+                    <span className="ml-auto text-[10px] font-normal normal-case tracking-normal text-muted-foreground/70">
+                      {section.hint}
+                    </span>
+                  </span>
+                }
+              >
+                {section.routes.map((route) => (
+                  <Command.Item
+                    key={route.to}
+                    value={`go to ${route.label} ${route.keywords}`}
+                    onSelect={() => go(route.to)}
+                    className={itemCls}
+                  >
+                    <span
+                      className="flex shrink-0 items-center"
+                      style={{ color: section.hue }}
+                    >
+                      {NAV_ICON[route.to]}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{route.label}</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            ))}
 
             {links.length > 0 && (
               <Command.Group heading={<span className="eyebrow px-2.5">Links</span>}>
@@ -630,6 +676,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
 
+  // Wide surfaces get room to breathe; reading surfaces keep a sane measure.
+  // One global max-width made the board cramped and the tags page adrift.
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const widePage = /^\/(board|dependencies|eisenhower|match)/.test(pathname);
+
+  // A route change should start at the top of the page, not mid-scroll.
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
+
   useReminderScheduler();
   useAutoBackup();
   useClipboardMonitor();
@@ -741,8 +798,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       {isElectron() && <TitleBar />}
       <div className="flex min-h-0 flex-1">
         <Sidebar onSearch={() => setPaletteOpen(true)} onQuickAdd={setDialog} />
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          <div className={cn("mx-auto max-w-6xl px-6 py-6")}>{children}</div>
+        <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
+          <div
+            className={cn(
+              "mx-auto px-6 py-6",
+              widePage ? "max-w-[110rem]" : "max-w-6xl",
+            )}
+          >
+            {children}
+          </div>
         </main>
       </div>
 

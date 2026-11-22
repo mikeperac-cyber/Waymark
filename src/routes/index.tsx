@@ -5,63 +5,124 @@ import {
   ArrowRight,
   Bell,
   Clock,
+  FileText,
   Link2,
   ListChecks,
   Sparkles,
+  StickyNote,
   Upload,
   Wrench,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { today, addDays, compareDates, formatDate, formatDateTime, relativeTime, localDate } from "@/lib/dates";
+import {
+  today,
+  addDays,
+  compareDates,
+  formatDate,
+  formatDateTime,
+  timeOfDay,
+  relativeTime,
+  localDate,
+} from "@/lib/dates";
 import { displayUrl, faviconUrl } from "@/lib/url";
 import { openUrl } from "@/lib/platform";
-import { TOOL_STATUSES } from "@/lib/types";
-import { PageHeader, PriorityBadge, btnPrimary, btnSecondary } from "@/components/common";
+import { TOOL_STATUSES, type Priority } from "@/lib/types";
+import { PageHeader, Panel, Checkbox, btnPrimary, btnSecondary } from "@/components/common";
 import { LinkDialog, ToolDialog } from "@/components/dialogs";
+import { cn } from "@/lib/utils";
 
-function StatCard({
-  label,
-  value,
-  to,
-  icon,
-}: {
-  label: string;
-  value: number;
-  to: string;
-  icon: React.ReactNode;
-}) {
+/* ---------- Section map ----------
+   A single status line that doubles as navigation. It replaces four
+   identical metric cards: same information, one row, and every number
+   carries the hue of the section it belongs to, so the dashboard teaches
+   the colour system used by the sidebar. */
+
+const MAP_ITEMS = [
+  { to: "/links", label: "Links", hue: "var(--section-capture)", key: "links" },
+  { to: "/tools", label: "Tools", hue: "var(--section-capture)", key: "tools" },
+  { to: "/tasks", label: "Tasks", hue: "var(--section-plan)", key: "tasks" },
+  { to: "/notes", label: "Notes", hue: "var(--section-write)", key: "notes" },
+  { to: "/docs", label: "Docs", hue: "var(--section-write)", key: "docs" },
+  { to: "/tags", label: "Tags", hue: "var(--section-curate)", key: "tags" },
+] as const;
+
+function SectionMap({ counts }: { counts: Record<string, number> }) {
   return (
-    <Link to={to} className="surface surface-interactive flex items-center gap-3 p-4">
-      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-signal-soft text-signal">
-        {icon}
-      </div>
-      <div>
-        <p className="font-display text-xl font-bold leading-none">{value}</p>
-        <p className="mt-1 text-xs text-muted-foreground">{label}</p>
-      </div>
-    </Link>
+    <nav className="panel flex divide-x divide-border overflow-hidden" aria-label="Workspace summary">
+      {MAP_ITEMS.map((item) => (
+        <Link
+          key={item.to}
+          to={item.to}
+          className="group flex min-w-0 flex-1 flex-col gap-0.5 px-4 py-3 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <span className="flex items-center gap-1.5">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ background: item.hue }}
+            />
+            <span className="truncate text-[11px] font-medium text-muted-foreground">
+              {item.label}
+            </span>
+          </span>
+          <span className="tabular font-display text-lg font-bold leading-none">
+            {counts[item.key] ?? 0}
+          </span>
+        </Link>
+      ))}
+    </nav>
   );
 }
 
-function Section({
-  title,
-  action,
-  children,
-}: {
+/* ---------- Focus list ----------
+   Overdue tasks, today's tasks and today's reminders are one queue, not
+   three separate boxes. They answer the same question: what needs me now? */
+
+type FocusItem = {
+  id: string;
+  kind: "task" | "reminder";
   title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
+  meta: string;
+  overdue: boolean;
+  priority?: Priority;
+};
+
+function FocusRow({ item }: { item: FocusItem }) {
+  const updateTask = useStore((s) => s.updateTask);
   return (
-    <section className="border-t border-border py-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-display text-sm font-semibold">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
+    <div className="row">
+      {item.kind === "task" ? (
+        <Checkbox
+          checked={false}
+          label={`Complete ${item.title}`}
+          onChange={(next) => {
+            if (next) updateTask(item.id, { status: "done" });
+          }}
+        />
+      ) : (
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+          <Clock className="h-3.5 w-3.5 text-warning" />
+        </span>
+      )}
+      <Link
+        to={item.kind === "task" ? "/tasks" : "/reminders"}
+        className="min-w-0 flex-1 truncate text-sm hover:underline"
+      >
+        {item.title}
+      </Link>
+      {item.overdue && (
+        <span className="flex shrink-0 items-center gap-1 text-[11px] font-medium text-destructive">
+          <AlertTriangle className="h-3 w-3" />
+          {item.meta}
+        </span>
+      )}
+      {!item.overdue && (
+        <span className="tabular shrink-0 text-[11px] text-muted-foreground">{item.meta}</span>
+      )}
+    </div>
   );
 }
+
+/* ---------- Dashboard ---------- */
 
 export function Dashboard() {
   const data = useStore((s) => s.data);
@@ -71,61 +132,115 @@ export function Dashboard() {
   const t = today();
   const weekAhead = addDays(t, 7);
 
-  const {
-    links,
-    tools,
-    tasks,
-    reminders,
-    openTasks,
-    overdue,
-    dueToday,
-    remindersToday,
-    upcoming,
-    recentLinks,
-  } = useMemo(() => {
+  const m = useMemo(() => {
     const activeLinks = data.links.filter((l) => !l.archivedAt);
     const activeTools = data.tools.filter((x) => !x.archivedAt);
     const activeTasks = data.tasks.filter((x) => !x.archivedAt);
+    const activeNotes = data.notes.filter((x) => !x.archivedAt);
+    const activeDocs = data.docs.filter((x) => !x.archivedAt);
     const activeReminders = data.reminders.filter((x) => !x.archivedAt && !x.done);
 
     const open = activeTasks.filter((x) => x.status !== "done");
-    const overdueList = open.filter((x) => x.dueDate && compareDates(x.dueDate, t) < 0);
+    const overdueTasks = open.filter((x) => x.dueDate && compareDates(x.dueDate, t) < 0);
     const todayTasks = open.filter((x) => x.dueDate === t);
     const todayReminders = activeReminders.filter((r) => localDate(new Date(r.remindAt)) <= t);
+
+    // One queue, ordered by urgency: overdue first, then reminders by time.
+    const focus: FocusItem[] = [
+      ...overdueTasks
+        .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""))
+        .map<FocusItem>((task) => ({
+          id: task.id,
+          kind: "task",
+          title: task.title,
+          meta: formatDate(task.dueDate ?? t),
+          overdue: true,
+          priority: task.priority,
+        })),
+      ...todayTasks.map<FocusItem>((task) => ({
+        id: task.id,
+        kind: "task",
+        title: task.title,
+        meta: "today",
+        overdue: false,
+        priority: task.priority,
+      })),
+      ...todayReminders
+        .sort((a, b) => a.remindAt.localeCompare(b.remindAt))
+        .map<FocusItem>((r) => ({
+          id: r.id,
+          kind: "reminder",
+          title: r.title,
+          meta: timeOfDay(r.remindAt),
+          overdue: false,
+        })),
+    ];
+
     const upcomingReminders = activeReminders
       .filter((r) => {
         const day = localDate(new Date(r.remindAt));
         return day > t && day <= weekAhead;
       })
       .sort((a, b) => a.remindAt.localeCompare(b.remindAt))
-      .slice(0, 6);
-    const recent = [...activeLinks].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 6);
+      .slice(0, 5);
+
+    const upcomingTasks = open
+      .filter((x) => x.dueDate && x.dueDate > t && x.dueDate <= weekAhead)
+      .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""))
+      .slice(0, 5);
+
+    const recentLinks = [...activeLinks]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 5);
+    const recentNotes = [...activeNotes]
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, 4);
 
     return {
-      links: activeLinks,
-      tools: activeTools,
-      tasks: activeTasks,
-      reminders: activeReminders,
-      openTasks: open,
-      overdue: overdueList,
-      dueToday: todayTasks,
-      remindersToday: todayReminders,
-      upcoming: upcomingReminders,
-      recentLinks: recent,
+      activeLinks,
+      activeTools,
+      activeNotes,
+      activeDocs,
+      activeReminders,
+      open,
+      overdueTasks,
+      focus,
+      upcomingReminders,
+      upcomingTasks,
+      recentLinks,
+      recentNotes,
     };
-  }, [data.links, data.tools, data.tasks, data.reminders, t, weekAhead]);
+  }, [data, t, weekAhead]);
 
-  const empty =
-    links.length + tools.length + tasks.length + data.notes.length + data.reminders.length === 0;
+  const isEmpty =
+    m.activeLinks.length +
+      m.activeTools.length +
+      m.open.length +
+      m.activeNotes.length +
+      m.activeReminders.length ===
+    0;
 
-  if (empty) {
+  const counts = {
+    links: m.activeLinks.length,
+    tools: m.activeTools.length,
+    tasks: m.open.length,
+    notes: m.activeNotes.length,
+    docs: m.activeDocs.length,
+    tags: new Set(
+      [...data.links, ...data.tools, ...data.tasks, ...data.notes, ...data.docs].flatMap(
+        (x) => x.tags,
+      ),
+    ).size,
+  };
+
+  if (isEmpty) {
     return (
       <div className="flex min-h-[70vh] flex-col items-center justify-center text-center">
-        <div className="dot-grid mb-6 flex h-20 w-20 items-center justify-center rounded-2xl bg-signal-soft">
-          <Sparkles className="h-9 w-9 text-signal" />
+        <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-signal-soft text-signal">
+          <Sparkles className="h-8 w-8" />
         </div>
-        <h1 className="font-display text-3xl font-bold tracking-tight">Welcome to Waymark</h1>
-        <p className="mt-2 max-w-md text-sm text-muted-foreground">
+        <h1 className="font-display text-3xl font-bold tracking-[-0.03em]">Welcome to Waymark</h1>
+        <p className="mt-2.5 max-w-[46ch] text-sm leading-relaxed text-muted-foreground">
           One quiet place for the links you save, the tools you're trying, and the tasks, notes and
           reminders that go with them. Everything stays on this machine.
         </p>
@@ -146,213 +261,271 @@ export function Dashboard() {
     );
   }
 
+  const dueTodayCount = m.focus.filter((f) => !f.overdue).length;
+  const summary = m.overdueTasks.length
+    ? `${m.overdueTasks.length} overdue · ${dueTodayCount} for today`
+    : dueTodayCount
+      ? `${dueTodayCount} waiting on you`
+      : "Nothing due — a good day to plan ahead";
+
   return (
     <div className="space-y-5">
-      <PageHeader title={formatDate(t)}>
-        <p className="text-sm text-muted-foreground">Here's what needs your attention.</p>
-      </PageHeader>
+      <PageHeader
+        title="Today"
+        description={`${formatDate(t)} — ${summary}`}
+        actions={
+          <>
+            <button className={btnSecondary} onClick={() => setLinkOpen(true)}>
+              <Link2 className="h-4 w-4" /> Save link
+            </button>
+            <button className={btnPrimary} onClick={() => setToolOpen(true)}>
+              <Wrench className="h-4 w-4" /> Add tool
+            </button>
+          </>
+        }
+      />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Saved links" value={links.length} to="/links" icon={<Link2 className="h-4 w-4" />} />
-        <StatCard label="Tools tracked" value={tools.length} to="/tools" icon={<Wrench className="h-4 w-4" />} />
-        <StatCard label="Open tasks" value={openTasks.length} to="/tasks" icon={<ListChecks className="h-4 w-4" />} />
-        <StatCard label="Reminders set" value={reminders.length} to="/reminders" icon={<Bell className="h-4 w-4" />} />
-      </div>
+      <SectionMap counts={counts} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Section
-          title="Today"
+      <div className="grid items-start gap-4 lg:grid-cols-[1.55fr_1fr]">
+        <Panel
+          title="Needs you today"
+          hue="plan"
+          icon={<ListChecks className="h-3.5 w-3.5" />}
           action={
-            <Link to="/tasks" className="text-xs text-signal hover:underline">
-              All tasks
+            <Link
+              to="/tasks"
+              className="flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              All tasks <ArrowRight className="h-3 w-3" />
             </Link>
           }
+          bodyClassName="p-1.5"
         >
-          {dueToday.length === 0 && remindersToday.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">
-              Nothing due today. Enjoy the calm.
-            </p>
+          {m.focus.length === 0 ? (
+            <div className="flex items-center gap-2.5 px-2.5 py-6 text-sm text-muted-foreground">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-section-plan-soft text-section-plan">
+                <ListChecks className="h-3.5 w-3.5" />
+              </span>
+              Nothing is due today. Open a task and give it a date when you're ready.
+            </div>
           ) : (
-            <ul className="space-y-1.5">
-              {dueToday.map((task) => (
-                <li
-                  key={task.id}
-                  className="flex items-center gap-2.5 rounded-md border border-border bg-background px-3 py-2"
-                >
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 accent-[var(--signal)]"
-                    onChange={() => useStore.getState().updateTask(task.id, { status: "done" })}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-sm">{task.title}</span>
-                  <PriorityBadge priority={task.priority} />
-                </li>
+            <div className="space-y-px">
+              {m.focus.slice(0, 14).map((item) => (
+                <FocusRow key={`${item.kind}-${item.id}`} item={item} />
               ))}
-              {remindersToday.map((r) => (
-                <li
-                  key={r.id}
-                  className="flex items-center gap-2.5 rounded-md border border-warning/30 bg-warning-soft px-3 py-2"
-                >
-                  <Clock className="h-4 w-4 shrink-0 text-warning" />
-                  <span className="min-w-0 flex-1 truncate text-sm">{r.title}</span>
-                  <span className="text-xs text-muted-foreground">{formatDateTime(r.remindAt)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-
-        <Section
-          title={overdue.length ? `Overdue (${overdue.length})` : "Overdue"}
-          action={
-            overdue.length > 0 && (
-              <Link to="/tasks" className="text-xs text-signal hover:underline">
-                Review
-              </Link>
-            )
-          }
-        >
-          {overdue.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">Nothing overdue.</p>
-          ) : (
-            <ul className="space-y-1.5">
-              {overdue.slice(0, 6).map((task) => (
-                <li
-                  key={task.id}
-                  className="flex items-center gap-2.5 rounded-md border border-destructive/25 bg-danger-soft px-3 py-2"
-                >
-                  <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
-                  <span className="min-w-0 flex-1 truncate text-sm">{task.title}</span>
-                  <span className="text-xs text-destructive">{formatDate(task.dueDate ?? today())}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-
-        <Section
-          title="Coming up"
-          action={
-            <Link to="/reminders" className="text-xs text-signal hover:underline">
-              All reminders
-            </Link>
-          }
-        >
-          {upcoming.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">
-              No reminders in the next week.
-            </p>
-          ) : (
-            <ul className="space-y-1.5">
-              {upcoming.map((r) => (
-                <li
-                  key={r.id}
-                  className="flex items-center gap-2.5 rounded-md border border-border bg-background px-3 py-2"
-                >
-                  <Bell className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate text-sm">{r.title}</span>
-                  <span className="text-xs text-muted-foreground">{formatDateTime(r.remindAt)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-
-        <Section
-          title="Tool pipeline"
-          action={
-            <Link to="/tools" className="text-xs text-signal hover:underline">
-              Open board
-            </Link>
-          }
-        >
-          {tools.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">No tools yet.</p>
-          ) : (
-            <div className="space-y-2.5">
-              <div className="flex h-3 overflow-hidden rounded-full bg-muted">
-                {TOOL_STATUSES.map((s) => {
-                  const n = tools.filter((x) => x.status === s.value).length;
-                  if (!n) return null;
-                  return (
-                    <div
-                      key={s.value}
-                      style={{
-                        width: `${(n / tools.length) * 100}%`,
-                        background: `var(--status-${s.value})`,
-                      }}
-                      title={`${s.label}: ${n}`}
-                    />
-                  );
-                })}
-              </div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1">
-                {TOOL_STATUSES.map((s) => {
-                  const n = tools.filter((x) => x.status === s.value).length;
-                  if (!n) return null;
-                  return (
-                    <span
-                      key={s.value}
-                      className="flex items-center gap-1.5 text-xs text-muted-foreground"
-                    >
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ background: `var(--status-${s.value})` }}
-                      />
-                      {s.label} · {n}
-                    </span>
-                  );
-                })}
-              </div>
+              {m.focus.length > 14 && (
+                <p className="px-2.5 pt-2 text-xs text-muted-foreground">
+                  +{m.focus.length - 14} more in tasks and reminders
+                </p>
+              )}
             </div>
           )}
-        </Section>
+        </Panel>
+
+        <div className="flex flex-col gap-4">
+          <Panel
+            title="Next seven days"
+            hue="capture"
+            icon={<Bell className="h-3.5 w-3.5" />}
+            action={
+              <Link
+                to="/reminders"
+                className="rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Reminders
+              </Link>
+            }
+            bodyClassName="p-1.5"
+          >
+            {m.upcomingReminders.length === 0 && m.upcomingTasks.length === 0 ? (
+              <p className="px-2.5 py-6 text-sm text-muted-foreground">
+                The week is clear. Nothing is scheduled.
+              </p>
+            ) : (
+              <div className="space-y-px">
+                {m.upcomingReminders.map((r) => (
+                  <div key={r.id} className="row">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                      <Bell className="h-3.5 w-3.5 text-muted-foreground" />
+                    </span>
+                    <Link to="/reminders" className="min-w-0 flex-1 truncate text-sm hover:underline">
+                      {r.title}
+                    </Link>
+                    <span className="tabular shrink-0 text-[11px] text-muted-foreground">
+                      {formatDateTime(r.remindAt)}
+                    </span>
+                  </div>
+                ))}
+                {m.upcomingTasks.map((task) => (
+                  <div key={task.id} className="row">
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+                      <ListChecks className="h-3.5 w-3.5 text-section-plan" />
+                    </span>
+                    <Link to="/tasks" className="min-w-0 flex-1 truncate text-sm hover:underline">
+                      {task.title}
+                    </Link>
+                    <span className="tabular shrink-0 text-[11px] text-muted-foreground">
+                      {formatDate(task.dueDate ?? t)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Panel>
+
+          <Panel
+            title="Tool pipeline"
+            hue="capture"
+            icon={<Wrench className="h-3.5 w-3.5" />}
+            action={
+              <Link
+                to="/tools"
+                className="rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Open board
+              </Link>
+            }
+            bodyClassName="p-3"
+          >
+            {m.activeTools.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No tools tracked yet. Add one when you start evaluating something.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex h-2.5 overflow-hidden rounded-full bg-muted">
+                  {TOOL_STATUSES.map((s) => {
+                    const n = m.activeTools.filter((x) => x.status === s.value).length;
+                    if (!n) return null;
+                    return (
+                      <div
+                        key={s.value}
+                        style={{
+                          width: `${(n / m.activeTools.length) * 100}%`,
+                          background: `var(--status-${s.value})`,
+                        }}
+                        title={`${s.label}: ${n}`}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                  {TOOL_STATUSES.map((s) => {
+                    const n = m.activeTools.filter((x) => x.status === s.value).length;
+                    if (!n) return null;
+                    return (
+                      <span
+                        key={s.value}
+                        className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                      >
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ background: `var(--status-${s.value})` }}
+                        />
+                        <span className="truncate">{s.label}</span>
+                        <span className="tabular ml-auto font-medium text-foreground">{n}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </Panel>
+        </div>
       </div>
 
-      <Section
-        title="Recently saved links"
-        action={
-          <Link to="/links" className="flex items-center gap-1 text-xs text-signal hover:underline">
-            All links <ArrowRight className="h-3 w-3" />
-          </Link>
-        }
-      >
-        {recentLinks.length === 0 ? (
-          <p className="py-4 text-center text-sm text-muted-foreground">No links saved yet.</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {recentLinks.map((l) => (
-              <li key={l.id}>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <Panel
+          title="Recently saved"
+          hue="capture"
+          icon={<Link2 className="h-3.5 w-3.5" />}
+          action={
+            <Link
+              to="/links"
+              className="flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              All links <ArrowRight className="h-3 w-3" />
+            </Link>
+          }
+          bodyClassName="p-1.5"
+        >
+          {m.recentLinks.length === 0 ? (
+            <p className="px-2.5 py-6 text-sm text-muted-foreground">No links saved yet.</p>
+          ) : (
+            <div className="space-y-px">
+              {m.recentLinks.map((l) => (
                 <button
+                  key={l.id}
                   onClick={() => {
                     useStore
                       .getState()
                       .updateLink(l.id, { visits: l.visits + 1, lastVisitedAt: new Date().toISOString() });
                     openUrl(l.url);
                   }}
-                  className="flex w-full items-center gap-3 px-1 py-2 text-left hover:bg-muted/50"
+                  className={cn("row w-full text-left")}
                 >
-                  {faviconUrl(l.url) && (
+                  {faviconUrl(l.url) ? (
                     <img
                       src={faviconUrl(l.url, 32) ?? undefined}
                       alt=""
                       className="h-4 w-4 shrink-0 rounded-sm"
-                      onError={(e) => ((e.target as HTMLImageElement).style.display = "none")}
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).style.visibility = "hidden";
+                      }}
                     />
+                  ) : (
+                    <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" />
                   )}
                   <span className="min-w-0 flex-1 truncate text-sm font-medium">{l.title}</span>
-                  <span className="hidden truncate font-mono text-xs text-muted-foreground sm:block">
+                  <span className="hidden min-w-0 max-w-[40%] truncate font-mono text-[11px] text-muted-foreground sm:block">
                     {displayUrl(l.url)}
                   </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
                     {relativeTime(l.createdAt)}
                   </span>
                 </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        <Panel
+          title="Recently written"
+          hue="write"
+          icon={<StickyNote className="h-3.5 w-3.5" />}
+          action={
+            <Link
+              to="/notes"
+              className="flex items-center gap-1 rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+            >
+              All notes <ArrowRight className="h-3 w-3" />
+            </Link>
+          }
+          bodyClassName="p-1.5"
+        >
+          {m.recentNotes.length === 0 ? (
+            <p className="px-2.5 py-6 text-sm text-muted-foreground">
+              Nothing written yet. Capture a thought with Quick add → New note.
+            </p>
+          ) : (
+            <div className="space-y-px">
+              {m.recentNotes.map((n) => (
+                <Link key={n.id} to="/notes" className="row">
+                  <FileText className="h-4 w-4 shrink-0 text-section-write" />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{n.title}</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {relativeTime(n.updatedAt)}
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </Panel>
+      </div>
+
+      <LinkDialog open={linkOpen} onOpenChange={setLinkOpen} />
+      <ToolDialog open={toolOpen} onOpenChange={setToolOpen} />
     </div>
   );
 }

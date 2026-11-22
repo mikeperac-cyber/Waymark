@@ -5,7 +5,7 @@ import { useStore } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { priorityRank } from "@/lib/types";
 import { today, formatDate } from "@/lib/dates";
-import { PageHeader, Button, EmptyState, PriorityBadge, inputCls, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, PriorityBadge, Checkbox, Toolbar, inputCls, useDebounced } from "@/components/common";
 import { TaskEditor } from "@/components/task-editor-extension";
 
 export function TasksPage() {
@@ -38,6 +38,13 @@ export function TasksPage() {
 
   const t = today();
   const groups = ["Overdue", "Today", "Upcoming", "No due date", "Completed"] as const;
+  const GROUP_META: Record<(typeof groups)[number], { hue: string }> = {
+    Overdue: { hue: "var(--destructive)" },
+    Today: { hue: "var(--section-plan)" },
+    Upcoming: { hue: "var(--section-capture)" },
+    "No due date": { hue: "var(--section-system)" },
+    Completed: { hue: "var(--success)" },
+  };
   const group = (task: Task) =>
     task.status === "done"
       ? "Completed"
@@ -54,6 +61,7 @@ export function TasksPage() {
       <PageHeader
         title="Tasks"
         count={tasks.length}
+        description="Sorted by what is due first, then by priority. Grouped so the overdue work cannot hide."
         actions={
           <Button
             variant="primary"
@@ -68,7 +76,7 @@ export function TasksPage() {
         }
       />
 
-      <div className="mb-5 flex flex-wrap gap-2">
+      <Toolbar className="mb-5">
         <input
           aria-label="Search tasks"
           className={`${inputCls} max-w-xs`}
@@ -108,43 +116,47 @@ export function TasksPage() {
             </option>
           ))}
         </select>
-      </div>
+      </Toolbar>
 
       {!tasks.length && <EmptyState icon={<ListChecks />} title="No tasks here" body="" />}
 
       {groups.map((g) => {
         const items = tasks.filter((x) => group(x) === g);
+        const meta = GROUP_META[g];
         return items.length ? (
           <section key={g} className="mb-6">
-            <h2 className="eyebrow mb-2">
-              {g} · {items.length}
+            <h2 className="mb-2 flex items-center gap-1.5 px-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.hue }} />
+              {g}
+              <span className="tabular font-normal text-muted-foreground/70">· {items.length}</span>
             </h2>
-            <div className="divide-y divide-border border-y border-border">
+            <div className="space-y-px">
               {items.map((x) => (
-                <div key={x.id} className="flex items-center gap-3 py-3">
-                  <input
-                    aria-label={`Complete ${x.title}`}
-                    type="checkbox"
+                <div key={x.id} className="row group/row">
+                  <Checkbox
                     checked={x.status === "done"}
-                    onChange={(e) => updateTask(x.id, { status: e.target.checked ? "done" : "todo" })}
+                    label={`Complete ${x.title}`}
+                    onChange={(next) => updateTask(x.id, { status: next ? "done" : "todo" })}
                   />
                   <div className="min-w-0 flex-1">
-                    <Button
-                      variant="ghost"
-                      className={`p-0 text-foreground ${x.status === "done" ? "line-through" : ""}`}
+                    <button
+                      type="button"
+                      className={`block max-w-full truncate text-left text-sm hover:underline ${
+                        x.status === "done" ? "text-muted-foreground line-through" : ""
+                      }`}
                       onClick={() => {
                         setEditing(x);
                         setOpen(true);
                       }}
                     >
                       {x.title}
-                    </Button>
+                    </button>
                     {x.details && (
-                      <p className="line-clamp-2 text-xs text-muted-foreground">{x.details}</p>
+                      <p className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">{x.details}</p>
                     )}
                     {x.parent?.type === "tool" && (
                       <Link
-                        className="text-xs text-primary"
+                        className="mt-0.5 inline-block text-xs text-section-capture hover:underline"
                         to="/tools/$toolId"
                         params={{ toolId: x.parent.id }}
                       >
@@ -152,29 +164,25 @@ export function TasksPage() {
                       </Link>
                     )}
                   </div>
-                  <div className="text-right">
-                    <PriorityBadge priority={x.priority} />
-                    {x.dueDate && (
-                      <p className="text-xs text-muted-foreground">{formatDate(x.dueDate)}</p>
-                    )}
-                  </div>
-                  <Button
-                    variant="icon"
-                    title="Edit task"
-                    onClick={() => {
-                      setEditing(x);
-                      setOpen(true);
-                    }}
-                  >
-                    <Pencil size={14} />
-                  </Button>
-                  <Button
-                    variant="icon"
-                    title="Archive task"
-                    onClick={() => archiveItem("task", x.id)}
-                  >
-                    <Archive size={14} />
-                  </Button>
+                  <PriorityBadge priority={x.priority} />
+                  <span className="tabular w-20 shrink-0 text-right text-xs text-muted-foreground">
+                    {x.dueDate ? formatDate(x.dueDate) : ""}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+                    <Button
+                      variant="icon"
+                      title="Edit task"
+                      onClick={() => {
+                        setEditing(x);
+                        setOpen(true);
+                      }}
+                    >
+                      <Pencil size={14} />
+                    </Button>
+                    <Button variant="icon" title="Archive task" onClick={() => archiveItem("task", x.id)}>
+                      <Archive size={14} />
+                    </Button>
+                  </span>
                 </div>
               ))}
             </div>
