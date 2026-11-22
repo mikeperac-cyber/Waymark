@@ -207,7 +207,7 @@
 }
 
 :root {
-  --radius: 0.5rem;
+  --radius: 0.75rem;
 
   --paper: oklch(0.972 0.009 84);
   --ink: oklch(0.215 0.03 262);
@@ -431,4 +431,34 @@
     font-size: 0.9rem;
     line-height: 1.65;
   }
+}
+
+/* ---------- Accent colour themes ----------
+   --signal feeds --primary, --sidebar-primary and --chart-1 (all defined as
+   var(--signal)), so overriding it re-themes the whole app. --ring /
+   --sidebar-ring are hardcoded hues, so they are set explicitly here. These
+   rules sit after :root and .dark, so they win in both colour schemes. */
+[data-accent="ocean"] {
+  --signal: oklch(0.62 0.13 235);
+  --signal-soft: oklch(0.93 0.03 235);
+  --ring: oklch(0.62 0.13 235 / 55%);
+  --sidebar-ring: oklch(0.62 0.13 235 / 60%);
+}
+[data-accent="violet"] {
+  --signal: oklch(0.58 0.18 300);
+  --signal-soft: oklch(0.93 0.04 300);
+  --ring: oklch(0.58 0.18 300 / 55%);
+  --sidebar-ring: oklch(0.58 0.18 300 / 60%);
+}
+[data-accent="forest"] {
+  --signal: oklch(0.58 0.12 158);
+  --signal-soft: oklch(0.93 0.04 158);
+  --ring: oklch(0.58 0.12 158 / 55%);
+  --sidebar-ring: oklch(0.58 0.12 158 / 60%);
+}
+[data-accent="rose"] {
+  --signal: oklch(0.6 0.2 12);
+  --signal-soft: oklch(0.94 0.04 12);
+  --ring: oklch(0.6 0.2 12 / 55%);
+  --sidebar-ring: oklch(0.6 0.2 12 / 60%);
 }

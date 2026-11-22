@@ -1,7 +1,10 @@
-const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage, globalShortcut } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage, globalShortcut, dialog, clipboard } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
+
+let clipboardTimer = null;
+let lastClipboardText = "";
 
 let window = null;
 let tray = null;
@@ -13,6 +16,19 @@ let latestPersistedPayload = null;
 let latestQueuedPayload = null;
 let writeChain = Promise.resolve(true);
 let tmpCounter = 0;
+const documentFileTypes = {
+  ".docx": {
+    format: "docx",
+    mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  },
+  ".xlsx": {
+    format: "xlsx",
+    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  },
+  ".pdf": { format: "pdf", mime: "application/pdf" },
+  ".txt": { format: "txt", mime: "text/plain" },
+  ".md": { format: "md", mime: "text/markdown" },
+};
 
 app.setName("Waymark");
 // Opt-in profile override for clean-profile testing and portable use.
@@ -42,7 +58,7 @@ function validateWorkspaceJson(value) {
   const parsed = JSON.parse(value);
   const data = parsed && typeof parsed === "object" && parsed.data ? parsed.data : parsed;
   if (!data || typeof data !== "object") throw new Error("Invalid workspace payload");
-  for (const key of ["links", "tools", "tasks", "notes", "reminders"]) {
+  for (const key of ["links", "tools", "tasks", "notes", "reminders", "docs"]) {
     if (!Array.isArray(data[key])) throw new Error("Invalid workspace payload");
   }
 }
@@ -277,7 +293,7 @@ if (!app.requestSingleInstanceLock()) {
       try {
         if (enabled) {
           globalShortcut.unregister(QUICK_CAPTURE_ACCELERATOR);
-          globalShortcut.register(QUICK_CAPTURE_ACCELERATOR, () => {
+          return globalShortcut.register(QUICK_CAPTURE_ACCELERATOR, () => {
             if (!window) return;
             if (window.isMinimized()) window.restore();
             window.show();
@@ -286,10 +302,101 @@ if (!app.requestSingleInstanceLock()) {
           });
         } else {
           globalShortcut.unregister(QUICK_CAPTURE_ACCELERATOR);
+          return true;
         }
-        return true;
       } catch {
         return false;
+      }
+    });
+
+    /* ---------- Clipboard monitor ---------- */
+    ipcMain.handle("clipboard-poll:start", () => {
+      if (clipboardTimer) return true;
+      lastClipboardText = "";
+      clipboardTimer = setInterval(() => {
+        try {
+          const text = clipboard.readText();
+          if (!text || text === lastClipboardText) return;
+          lastClipboardText = text;
+          // Only forward URL-like or short text snippets
+          const trimmed = text.trim();
+          if (!trimmed || trimmed.length > 2000) return;
+          if (window && !window.isDestroyed()) {
+            window.webContents.send("clipboard:new-content", trimmed);
+          }
+        } catch {}
+      }, 2000);
+      return true;
+    });
+
+    ipcMain.handle("clipboard-poll:stop", () => {
+      if (clipboardTimer) { clearInterval(clipboardTimer); clipboardTimer = null; }
+      lastClipboardText = "";
+      return true;
+    });
+
+    /* ---------- File dialogs (attachments / import-export) ---------- */
+    ipcMain.handle("dialog:open-file", async (event, filters) => {
+      try {
+        if (!window || event.sender !== window.webContents) return null;
+        const result = await dialog.showOpenDialog(window, {
+          properties: ["openFile"],
+          multiSelections: false,
+          filters: filters || [{ name: "Documents", extensions: Object.keys(documentFileTypes).map((ext) => ext.slice(1)) }],
+        });
+        if (result.canceled || result.filePaths.length === 0) return null;
+        const filePath = result.filePaths[0];
+        const type = documentFileTypes[path.extname(filePath).toLowerCase()];
+        if (!type) return null;
+        const stat = await fsp.stat(filePath);
+        if (!stat.isFile()) return null;
+        return {
+          path: filePath,
+          name: path.basename(filePath),
+          size: stat.size,
+          mime: type.mime,
+          format: type.format,
+        };
+      } catch {
+        return null;
+      }
+    });
+
+    ipcMain.handle("file:open-document", async (event, filePath) => {
+      try {
+        if (
+          !window ||
+          event.sender !== window.webContents ||
+          typeof filePath !== "string" ||
+          !path.isAbsolute(filePath) ||
+          !documentFileTypes[path.extname(filePath).toLowerCase()]
+        ) return false;
+        const stat = await fsp.stat(filePath);
+        if (!stat.isFile()) return false;
+        return (await shell.openPath(filePath)) === "";
+      } catch {
+        return false;
+      }
+    });
+
+    ipcMain.handle("file:save-text", async (event, defaultName, filters, text) => {
+      try {
+        if (
+          !window ||
+          event.sender !== window.webContents ||
+          typeof defaultName !== "string" ||
+          typeof text !== "string" ||
+          Buffer.byteLength(text, "utf8") > 50 * 1024 * 1024
+        ) return "failed";
+        const result = await dialog.showSaveDialog(window, {
+          defaultPath: path.basename(defaultName),
+          filters: filters || [{ name: "Text files", extensions: ["txt"] }],
+        });
+        if (result.canceled || !result.filePath) return "cancelled";
+        await fsp.writeFile(result.filePath, text, "utf8");
+        return "saved";
+      } catch {
+        return "failed";
       }
     });
 
@@ -329,6 +436,16 @@ if (!app.requestSingleInstanceLock()) {
       if (!quitting && closeToTray && tray) {
         event.preventDefault();
         window.hide();
+        // Make the hide-to-tray action obvious: without this the close button
+        // appears to do nothing because the window just disappears silently.
+        try {
+          tray.displayBalloon({
+            title: "Waymark is still running",
+            content:
+              "Minimized to the tray. Double-click the tray icon to reopen, or right-click and choose Quit.",
+            iconType: "info",
+          });
+        } catch {}
       }
     });
 

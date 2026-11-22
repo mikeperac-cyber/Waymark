@@ -278,6 +278,7 @@ export function repointParents(
     tasks: data.tasks.map((t) => ({ ...t, parent: fix(t.parent) })),
     notes: data.notes.map((n) => ({ ...n, parent: fix(n.parent) })),
     reminders: data.reminders.map((r) => ({ ...r, parent: fix(r.parent) })),
+    docs: data.docs.map((d) => ({ ...d, parent: fix(d.parent) })),
   };
 }
 

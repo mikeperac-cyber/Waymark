@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { Plus, Zap } from "lucide-react";
+import { Plus, Zap, Sparkles } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { Modal, Field, btnPrimary, btnGhost, inputCls, AutoTextarea, Select, TagInput } from "./common";
 import type { Priority, TaskRecurrence } from "@/lib/types";
 import { PRIORITIES, TASK_RECURRENCES } from "@/lib/types";
 import { coerceUrl, guessTitle } from "@/lib/url";
+import { parseQuickCapture } from "@/lib/nlp";
 import { cn } from "@/lib/utils";
 
 type CaptureKind = "link" | "task" | "note" | "reminder";
@@ -16,6 +17,7 @@ export function QuickCaptureOverlay() {
   const addTask = useStore((s) => s.addTask);
   const addNote = useStore((s) => s.addNote);
   const addReminder = useStore((s) => s.addReminder);
+  const nlpEnabled = useStore((s) => s.data.settings.nlpQuickCapture);
   const [kind, setKind] = useState<CaptureKind>("link");
   const [text, setText] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -23,37 +25,66 @@ export function QuickCaptureOverlay() {
   const [priority, setPriority] = useState<Priority>("medium");
   const [repeat, setRepeat] = useState<TaskRecurrence>("none");
   const [error, setError] = useState("");
+  const [nlpPreview, setNlpPreview] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setKind("link");
-      setText("");
-      setTags([]);
-      setDueDate("");
-      setPriority("medium");
-      setRepeat("none");
-      setError("");
+      setKind("link"); setText(""); setTags([]); setDueDate("");
+      setPriority("medium"); setRepeat("none"); setError(""); setNlpPreview(null);
     }
   }, [open]);
 
   const handleText = (value: string) => {
     setText(value);
-    if (kind !== "link" && coerceUrl(value.trim())) setKind("link");
+    if (!nlpEnabled || !value.trim()) { setNlpPreview(null); return; }
+    if (kind !== "link" && coerceUrl(value.trim())) { setKind("link"); return; }
+    const hasMarkers = /#|\b(today|tomorrow|next week|mon|tue|wed|thu|fri|sat|sun)\b|!\w|repeat:/i.test(value);
+    if (hasMarkers) {
+      const parsed = parseQuickCapture(value);
+      const parts: string[] = [];
+      if (parsed.kind !== "task") parts.push(`type: ${parsed.kind}`);
+      if (parsed.dueDate) parts.push(`date: ${parsed.dueDate}`);
+      if (parsed.priority) parts.push(`prio: ${parsed.priority}`);
+      if (parsed.tags.length) parts.push(parsed.tags.map((t) => `#${t}`).join(" "));
+      if (parsed.recurrence && parsed.recurrence !== "none") parts.push(`repeats: ${parsed.recurrence}`);
+      setNlpPreview(parts.length ? parts.join(" · ") : null);
+    } else {
+      setNlpPreview(null);
+    }
   };
 
   const save = () => {
     const value = text.trim();
     if (!value) { setError("Type something first."); return; }
+
+    // NLP path: parse structured capture
+    if (nlpEnabled && /#|\b(today|tomorrow|next week)\b|!\w|repeat:/i.test(value)) {
+      const parsed = parseQuickCapture(value);
+      const url = parsed.url ?? coerceUrl(parsed.title);
+      if (parsed.kind === "link" && url) {
+        addLink({ url, title: guessTitle(url), tags: parsed.tags });
+      } else if (parsed.kind === "note") {
+        addNote({ title: parsed.title.slice(0, 80) || "Untitled note", body: parsed.body ?? value, tags: parsed.tags });
+      } else if (parsed.kind === "reminder") {
+        addReminder({ title: parsed.title.slice(0, 80) || "Reminder", message: value, remindAt: parsed.dueDate ? new Date(parsed.dueDate + "T09:00:00").toISOString() : new Date(Date.now() + 86400000).toISOString(), repeat: parsed.recurrence ?? repeat });
+      } else {
+        addTask({ title: parsed.title, priority: parsed.priority ?? priority, dueDate: parsed.dueDate ?? (dueDate || null), recurrence: parsed.recurrence ?? repeat, tags: parsed.tags });
+      }
+      setOpen(false);
+      return;
+    }
+
+    // Original path
     if (kind === "link") {
       const coerced = coerceUrl(value);
       if (!coerced) { setError("That doesn't look like a web address."); return; }
       addLink({ url: coerced, title: guessTitle(coerced), tags });
     } else if (kind === "task") {
-      addTask({ title: value, priority, dueDate: dueDate || null, recurrence: repeat });
+      addTask({ title: value, priority, dueDate: dueDate || null, recurrence: repeat, tags });
     } else if (kind === "note") {
       addNote({ title: value.split("\n")[0]?.slice(0, 80) || "Untitled note", body: value, tags });
     } else {
-      addReminder({ title: value.split("\n")[0]?.slice(0, 80) || "Reminder", message: value, remindAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), repeat });
+      addReminder({ title: value.split("\n")[0]?.slice(0, 80) || "Reminder", message: value, remindAt: new Date(Date.now() + 86400000).toISOString(), repeat });
     }
     setOpen(false);
   };
@@ -84,9 +115,15 @@ export function QuickCaptureOverlay() {
             value={text} onChange={handleText}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } }}
             minRows={2}
-            placeholder={kind === "link" ? "https://example.com" : kind === "task" ? "What needs doing?" : kind === "note" ? "Write it down…" : "Reminder title…"}
+            placeholder={nlpEnabled ? "Try: buy milk tomorrow !high #errands" : kind === "link" ? "https://example.com" : kind === "task" ? "What needs doing?" : kind === "note" ? "Write it down…" : "Reminder title…"}
           />
           {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+          {nlpPreview && (
+            <p className="mt-1.5 flex items-center gap-1.5 text-xs text-signal">
+              <Sparkles className="h-3 w-3 shrink-0" />
+              <span className="truncate">NLP: {nlpPreview}</span>
+            </p>
+          )}
         </Field>
 
         {kind === "task" && (

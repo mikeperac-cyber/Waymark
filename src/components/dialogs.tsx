@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
-import type { LinkItem, Tool, Task, Note, Reminder, ParentRef } from "@/lib/types";
+import type { LinkItem, Tool, Task, Note, Reminder, Doc, ParentRef, Table } from "@/lib/types";
 import { LINK_STATUSES, TOOL_STATUSES, PRIORITIES, REPEATS, TASK_STATUSES } from "@/lib/types";
 import { coerceUrl, guessTitle } from "@/lib/url";
 import { toLocalInput, fromLocalInput } from "@/lib/dates";
 import { useStore } from "@/lib/store";
+import { bridge, type PickedFile } from "@/lib/platform";
+import { emptyTable } from "@/lib/tables";
+import { cn } from "@/lib/utils";
+import { TableEditor } from "./table-editor";
 import { Modal, Field, TagInput, Select, btnPrimary, btnGhost, inputCls } from "./common";
 
 /* ---------- Parent picker ---------- */
@@ -17,6 +21,7 @@ function ParentPicker({
 }) {
   const tools = useStore((s) => s.data.tools).filter((t) => !t.archivedAt);
   const links = useStore((s) => s.data.links).filter((l) => !l.archivedAt);
+  const docs = useStore((s) => s.data.docs).filter((d) => !d.archivedAt);
   const current = value ? `${value.type}:${value.id}` : "";
   return (
     <Field label="Attached to">
@@ -27,7 +32,7 @@ function ParentPicker({
           const v = e.target.value;
           if (!v) return onChange(null);
           const [type, id] = v.split(":");
-          if (id && (type === "tool" || type === "link" || type === "task")) onChange({ type, id });
+          if (id && (type === "tool" || type === "link" || type === "task" || type === "doc")) onChange({ type, id });
         }}
       >
         <option value="">Nothing</option>
@@ -45,6 +50,15 @@ function ParentPicker({
             {links.slice(0, 100).map((l) => (
               <option key={l.id} value={`link:${l.id}`}>
                 {l.title}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {docs.length > 0 && (
+          <optgroup label="Documents">
+            {docs.slice(0, 100).map((d) => (
+              <option key={d.id} value={`doc:${d.id}`}>
+                {d.title}
               </option>
             ))}
           </optgroup>
@@ -148,7 +162,7 @@ export function LinkDialog({
         </div>
         <div className="flex justify-end gap-2 pt-1">
           <button className={btnGhost} onClick={() => onOpenChange(false)}>
-            Cancel
+            Close
           </button>
           <button className={btnPrimary} onClick={save}>
             {link ? "Save changes" : "Save link"}
@@ -273,7 +287,7 @@ export function ToolDialog({
         </div>
         <div className="flex justify-end gap-2 pt-1">
           <button className={btnGhost} onClick={() => onOpenChange(false)}>
-            Cancel
+            Close
           </button>
           <button className={btnPrimary} onClick={save}>
             {tool ? "Save changes" : "Add tool"}
@@ -384,7 +398,7 @@ export function TaskDialog({
         <ParentPicker value={parent} onChange={setParent} />
         <div className="flex justify-end gap-2 pt-1">
           <button className={btnGhost} onClick={() => onOpenChange(false)}>
-            Cancel
+            Close
           </button>
           <button className={btnPrimary} onClick={save}>
             {task ? "Save changes" : "Add task"}
@@ -493,7 +507,7 @@ export function ReminderDialog({
         <ParentPicker value={parent} onChange={setParent} />
         <div className="flex justify-end gap-2 pt-1">
           <button className={btnGhost} onClick={() => onOpenChange(false)}>
-            Cancel
+            Close
           </button>
           <button className={btnPrimary} onClick={save}>
             {reminder ? "Save changes" : "Add reminder"}
@@ -574,10 +588,238 @@ export function NoteDialog({
         </div>
         <div className="flex justify-end gap-2 pt-1">
           <button className={btnGhost} onClick={() => onOpenChange(false)}>
-            Cancel
+            Close
           </button>
           <button className={btnPrimary} onClick={save}>
             {note ? "Save changes" : "Add note"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Document dialog ---------- */
+
+function formatFileSize(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function DocDialog({
+  open,
+  onOpenChange,
+  doc,
+  defaultParent,
+  defaultKind = "doc",
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  doc?: Doc | null;
+  defaultParent?: ParentRef | null;
+  defaultKind?: "doc" | "table";
+}) {
+  const addDoc = useStore((s) => s.addDoc);
+  const updateDoc = useStore((s) => s.updateDoc);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+  const [parent, setParent] = useState<ParentRef | null>(null);
+  const [attachment, setAttachment] = useState<PickedFile | null>(null);
+  const [clearAttachments, setClearAttachments] = useState(false);
+  const [pickingFile, setPickingFile] = useState(false);
+  const [error, setError] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [kind, setKind] = useState<"doc" | "table">(defaultKind);
+  const [table, setTable] = useState<Table>(() => emptyTable("", 4, 3));
+
+  useEffect(() => {
+    if (!open) return;
+    const hasTable = Boolean(doc?.tables?.length);
+    setKind(hasTable ? "table" : doc ? "doc" : defaultKind);
+    setTable(doc?.tables?.[0] ?? emptyTable(doc?.title ?? "", 4, 3));
+    setTitle(doc?.title ?? "");
+    setBody(doc?.body ?? "");
+    setTags(doc?.tags ?? []);
+    setParent(doc?.parent ?? defaultParent ?? null);
+    setAttachment(null);
+    setClearAttachments(false);
+    setPickingFile(false);
+    setError("");
+    setFileError("");
+  }, [open, doc, defaultParent, defaultKind]);
+
+  const save = () => {
+    if (kind === "table") {
+      const hasContent = title.trim() || table.rows.some((r) => r.some((c) => c.trim()));
+      if (!hasContent) {
+        setError("Give the table a name or add some data first.");
+        return;
+      }
+      const payload: Partial<Doc> & { title: string } = {
+        title: title.trim() || "Untitled table",
+        body: "",
+        tags,
+        parent,
+        attachments: [],
+        sheets: [],
+        tables: [{ ...table, name: title.trim() || table.name }],
+      };
+      if (doc) updateDoc(doc.id, payload);
+      else addDoc(payload);
+      onOpenChange(false);
+      return;
+    }
+    const hasAttachment = Boolean(attachment || (doc?.attachments?.length && !clearAttachments));
+    if (!title.trim() && !body.trim() && !hasAttachment) {
+      setError("Write something or attach a file first.");
+      return;
+    }
+    const payload: Partial<Doc> & { title: string } = {
+      title: title.trim() || "Untitled document",
+      body,
+      tags,
+      parent,
+      attachments: attachment
+        ? [
+            {
+              id: `att-${Date.now()}`,
+              originalName: attachment.name,
+              storedName: attachment.name,
+              path: attachment.path,
+              mime: attachment.mime,
+              size: attachment.size,
+              format: attachment.format,
+              createdAt: new Date().toISOString(),
+            },
+          ]
+        : clearAttachments
+          ? []
+          : doc?.attachments ?? [],
+      sheets: [],
+      tables: [],
+    };
+    if (doc) updateDoc(doc.id, payload);
+    else addDoc(payload);
+    onOpenChange(false);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      title={doc ? (kind === "table" ? "Edit table" : "Edit document") : kind === "table" ? "New table" : "New document"}
+      wide
+    >
+      <div className="space-y-3">
+        <div className="inline-flex rounded-lg border border-border p-0.5">
+          {(["doc", "table"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setKind(k)}
+              className={cn(
+                "rounded-md px-3 py-1 text-sm transition-colors",
+                kind === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {k === "doc" ? "Document" : "Table"}
+            </button>
+          ))}
+        </div>
+        <Field label="Title">
+          <input
+            className={inputCls}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            autoFocus
+            placeholder={kind === "table" ? "e.g. Q3 Budget" : "Untitled document"}
+          />
+          {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+        </Field>
+        {kind === "table" ? (
+          <Field label="Grid">
+            <TableEditor value={table} onChange={setTable} />
+          </Field>
+        ) : (
+          <>
+            <Field label="Body">
+              <textarea
+                className={inputCls}
+                rows={8}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Write notes, paste text, or describe this document…"
+              />
+            </Field>
+            <Field label="Local file (optional)">
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/20 p-2">
+                <button
+                  type="button"
+                  className={btnGhost}
+                  disabled={!bridge()?.pickFile || pickingFile}
+                  onClick={async () => {
+                    const b = bridge();
+                    if (!b?.pickFile) return;
+                    setPickingFile(true);
+                    setFileError("");
+                    try {
+                      const picked = await b.pickFile([
+                        { name: "Documents", extensions: ["docx", "xlsx", "pdf", "txt", "md"] },
+                      ]);
+                      if (picked) {
+                        setAttachment(picked);
+                        setClearAttachments(false);
+                      }
+                    } catch {
+                      setFileError("Could not select that file. Please try again.");
+                    } finally {
+                      setPickingFile(false);
+                    }
+                  }}
+                >
+                  {pickingFile ? "Choosing…" : "Choose file"}
+                </button>
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                  {attachment
+                    ? `${attachment.name} · ${formatFileSize(attachment.size)}`
+                    : doc?.attachments?.length && !clearAttachments
+                      ? doc.attachments.map((item) => item.originalName).join(", ")
+                      : "Attach a Word, Excel, PDF, text, or Markdown file"}
+                </span>
+                {attachment && (
+                  <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => setAttachment(null)}>
+                    Clear selection
+                  </button>
+                )}
+                {doc?.attachments?.length && !clearAttachments && !attachment ? (
+                  <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => setClearAttachments(true)}>
+                    Remove
+                  </button>
+                ) : null}
+                {clearAttachments && (
+                  <button type="button" className="text-xs text-primary hover:underline" onClick={() => setClearAttachments(false)}>
+                    Undo remove
+                  </button>
+                )}
+              </div>
+              {fileError && <p className="mt-1 text-xs text-destructive">{fileError}</p>}
+            </Field>
+          </>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Tags">
+            <TagInput tags={tags} onChange={setTags} />
+          </Field>
+          <ParentPicker value={parent} onChange={setParent} />
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" className={btnGhost} onClick={() => onOpenChange(false)}>
+            Close
+          </button>
+          <button type="button" className={btnPrimary} onClick={save}>
+            {doc ? "Save changes" : kind === "table" ? "Add table" : "Add document"}
           </button>
         </div>
       </div>

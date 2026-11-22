@@ -19,6 +19,10 @@ contextBridge.exposeInMainWorld("waymark", {
   setCloseToTray: (enabled) => ipcRenderer.send("settings:tray", enabled),
   setLaunchAtLogin: (enabled) => ipcRenderer.send("settings:login", enabled),
   onOpenUrl: (cb) => listen("url:open", cb),
+  pickFile: (filters) => ipcRenderer.invoke("dialog:open-file", filters),
+  openDocument: (filePath) => ipcRenderer.invoke("file:open-document", filePath),
+  saveTextFile: (defaultName, text, filters) =>
+    ipcRenderer.invoke("file:save-text", defaultName, filters, text),
   readWorkspace: () => ipcRenderer.sendSync("workspace:read"),
   writeWorkspace: (value) => ipcRenderer.sendSync("workspace:write", value),
   writeWorkspaceAsync: (value) => ipcRenderer.invoke("workspace:write-async", value),
@@ -28,4 +32,7 @@ contextBridge.exposeInMainWorld("waymark", {
   showQuickCapture: () => ipcRenderer.invoke("quick-capture:show"),
   setQuickCaptureEnabled: (enabled) => ipcRenderer.invoke("quick-capture:set-enabled", enabled),
   onQuickCapture: (cb) => listen("quick-capture:open", cb),
+  startClipboardPoll: () => ipcRenderer.invoke("clipboard-poll:start"),
+  stopClipboardPoll: () => ipcRenderer.invoke("clipboard-poll:stop"),
+  onClipboardContent: (cb) => listen("clipboard:new-content", cb),
 });

@@ -1,9 +1,21 @@
 /** Bridge to the Electron main process, exposed by electron/preload.cjs. */
+import type { DocFormat } from "./types";
+
 export interface BackupEntry {
   name: string;
   createdAt: string;
   size: number;
 }
+
+export interface PickedFile {
+  path: string;
+  name: string;
+  size: number;
+  mime: string;
+  format: DocFormat;
+}
+
+export type SaveTextResult = "saved" | "cancelled" | "failed";
 
 export interface WaymarkBridge {
   isElectron: true;
@@ -27,6 +39,16 @@ export interface WaymarkBridge {
   setCloseToTray: (enabled: boolean) => void;
   setLaunchAtLogin: (enabled: boolean) => void;
   onOpenUrl: (cb: (url: string) => void) => () => void;
+  pickFile?: (filters?: { name: string; extensions: string[] }[]) => Promise<PickedFile | null>;
+  openDocument?: (path: string) => Promise<boolean>;
+  saveTextFile?: (
+    defaultName: string,
+    text: string,
+    filters?: { name: string; extensions: string[] }[],
+  ) => Promise<SaveTextResult>;
+  startClipboardPoll?: () => Promise<boolean>;
+  stopClipboardPoll?: () => Promise<boolean>;
+  onClipboardContent?: (cb: (text: string) => void) => () => void;
 }
 
 declare global {

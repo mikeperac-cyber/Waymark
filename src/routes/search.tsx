@@ -3,7 +3,7 @@ import { openUrl } from "@/lib/platform";
 import type { SearchResult, SearchScope, SearchSort } from "@/lib/types";
 import { useDebounced } from "@/components/common";
 import { useNavigate } from "@tanstack/react-router";
-import { Search, X, Bookmark, ListChecks, StickyNote, Clock as ClockIcon, Wrench, Star, Download } from "lucide-react";
+import { Search, X, Bookmark, ListChecks, StickyNote, Clock as ClockIcon, Wrench, Star, Download, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PageHeader, btnPrimary, inputCls, EmptyState, Select } from "@/components/common";
 import { cn } from "@/lib/utils";
@@ -40,11 +40,11 @@ export function SearchPage() {
         <div className="flex flex-col gap-3">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={handleKey} placeholder="Search links, tasks, notes, reminders, tools…" className={cn(inputCls, "pl-9")} />
-            {q && <button onClick={() => setQ("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>}
+            <input aria-label="Search Waymark" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={handleKey} placeholder="Search links, tasks, notes, reminders, tools, and documents…" className={cn(inputCls, "pl-9 pr-9")} />
+            {q && <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Select value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }]} />
+            <Select value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }, { value: "docs", label: "Documents" }]} />
             <Select value={sort} onChange={setSort} options={[{ value: "relevance", label: "Relevance" }, { value: "date-desc", label: "Recently updated" }, { value: "date-asc", label: "Oldest" }, { value: "due-date-asc", label: "Due soon" }, { value: "favorited", label: "Favorited" }]} />
             <button className={btnPrimary} onClick={handleSearch}><Search className="h-3.5 w-3.5" />Search</button>
           </div>
@@ -53,11 +53,11 @@ export function SearchPage() {
       {results.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} />}
       {results.length > 0 && (
         <>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><Bookmark className="h-3.5 w-3.5" /><ListChecks className="h-3.5 w-3.5" /><StickyNote className="h-3.5 w-3.5" /><ClockIcon className="h-3.5 w-3.5" /><Wrench className="h-3.5 w-3.5" /><span className="ml-1">{results.length} result{results.length !== 1 ? "s" : ""}</span></div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground"><Bookmark className="h-3.5 w-3.5" /><ListChecks className="h-3.5 w-3.5" /><StickyNote className="h-3.5 w-3.5" /><ClockIcon className="h-3.5 w-3.5" /><Wrench className="h-3.5 w-3.5" /><FileText className="h-3.5 w-3.5" /><span className="ml-1">{results.length} result{results.length !== 1 ? "s" : ""}</span></div>
           <ul className="divide-y divide-border">{results.map((r) => <ResultRow key={r.id} result={r} />)}</ul>
         </>
       )}
-      {results.length === 0 && q.trim().length === 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="Search Waymark" body="Search across all your links, tasks, notes, reminders, and tools." />}
+      {results.length === 0 && q.trim().length === 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="Search Waymark" body="Search across your links, tasks, notes, reminders, tools, and documents." />}
     </div>
   );
 }
@@ -77,30 +77,38 @@ function ResultRow({ result }: { result: SearchResult }) {
       void navigate({ to: "/tools/$toolId", params: { toolId: result.id } });
       return;
     }
+    if (result.type === "doc") {
+      void navigate({ to: "/docs" });
+      return;
+    }
     const to = result.type === "task" ? "/tasks" : result.type === "note" ? "/notes" : "/reminders";
     void navigate({ to });
   };
   return (
-    <div
-      className="flex cursor-pointer items-start gap-3 p-3 hover:bg-muted/50 transition-colors"
-      onClick={open}
-    >
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal-soft text-signal">
+    <li className="list-none">
+      <button
+        type="button"
+        className="group flex w-full items-start gap-3 p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onClick={open}
+      >
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal-soft text-signal">
         {result.type === "link" && <Bookmark className="h-4 w-4" />}
         {result.type === "task" && <ListChecks className="h-4 w-4" />}
         {result.type === "note" && <StickyNote className="h-4 w-4" />}
         {result.type === "reminder" && <ClockIcon className="h-4 w-4" />}
         {result.type === "tool" && <Wrench className="h-4 w-4" />}
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="font-medium truncate text-sm">{result.title}</p>
-        <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{result.excerpt}</p>
-        {result.matchedFields.length > 0 && <div className="flex flex-wrap gap-1 mt-1">{result.matchedFields.slice(0,4).map((f) => <span key={f} className="text-[10px] font-mono bg-muted px-1.5 py-0.5 rounded">{f}</span>)}</div>}
-        {result.dueDate && <p className="text-[10px] text-muted-foreground font-mono mt-0.5">Due: {result.dueDate}</p>}
-        {result.favorite && <p className="text-[10px] text-primary font-medium mt-0.5 flex items-center gap-1"><Star className="h-3 w-3" /> Favorited</p>}
-        {result.pinned && <p className="text-[10px] text-primary font-medium mt-0.5 flex items-center gap-1"><Star className="h-3 w-3" /> Pinned</p>}
-      </div>
-    </div>
+        {result.type === "doc" && <FileText className="h-4 w-4" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium group-hover:text-primary">{result.title}</span>
+        <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{result.excerpt}</span>
+        {result.matchedFields.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{result.matchedFields.slice(0,4).map((f) => <span key={f} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">{f}</span>)}</span>}
+        {result.dueDate && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">Due: {result.dueDate}</span>}
+        {result.favorite && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Favorited</span>}
+        {result.pinned && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Pinned</span>}
+      </span>
+      </button>
+    </li>
   );
 }
 

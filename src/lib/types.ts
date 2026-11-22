@@ -1,8 +1,8 @@
 export type ID = string;
 
-export type ItemType = "link" | "tool" | "task" | "note" | "reminder";
+export type ItemType = "link" | "tool" | "task" | "note" | "reminder" | "doc";
 
-export type ParentType = "tool" | "link" | "task";
+export type ParentType = "tool" | "link" | "task" | "doc";
 export interface ParentRef {
   type: ParentType;
   id: ID;
@@ -98,9 +98,87 @@ export interface Reminder extends Timestamps {
   firedCount: number;
 }
 
+export type AccentTheme = "default" | "ocean" | "violet" | "forest" | "rose";
+
+export const ACCENTS: { value: AccentTheme; label: string }[] = [
+  { value: "default", label: "Ember" },
+  { value: "ocean", label: "Ocean" },
+  { value: "violet", label: "Violet" },
+  { value: "forest", label: "Forest" },
+  { value: "rose", label: "Rose" },
+];
+
+export type DocFormat = "docx" | "xlsx" | "pdf" | "txt" | "md";
+
+export interface SheetCell {
+  value: string;
+  type: "text" | "number" | "date" | "boolean" | "rich_text";
+}
+
+export interface Sheet {
+  id: ID;
+  name: string;
+  /** Rows in the sheet, each row is an array of cells */
+  rows: SheetCell[][];
+  /** Column headers */
+  headers: string[];
+  /** Current active cell (row, column) */
+  activeCell: { row: number; column: number } | null;
+  /** Current selection (start and end cells) */
+  selection: { start: { row: number; column: number }; end: { row: number; column: number } } | null;
+  /** Current cell editing state */
+  editing: { row: number; column: number; value: string } | null;
+}
+
+export interface Table {
+  id: ID;
+  name: string;
+  /** Table headers */
+  headers: string[];
+  /** Table rows, each row is an array of cell values */
+  rows: string[][];
+  /** Current active cell (row, column) */
+  activeCell: { row: number; column: number } | null;
+  /** Current selection (start and end cells) */
+  selection: { start: { row: number; column: number }; end: { row: number; column: number } } | null;
+  /** Current cell editing state */
+  editing: { row: number; column: number; value: string } | null;
+}
+
+export interface Attachment {
+  id: ID;
+  /** Original file name at upload time */
+  originalName: string;
+  /** Stored file name on disk */
+  storedName: string;
+  /** Absolute or relative path to the file */
+  path: string;
+  mime: string;
+  size: number;
+  format: DocFormat;
+  /** ISO timestamp when the attachment was added */
+  createdAt: string;
+}
+
+export interface Doc extends Timestamps {
+  id: ID;
+  title: string;
+  /** Plain-text or markdown body */
+  body: string;
+  tags: string[];
+  parent: ParentRef | null;
+  attachments: Attachment[];
+  /** Last known text extracted for search/preview */
+  preview: string;
+  /** Support for spreadsheet-like documents with sheets */
+  sheets: Sheet[];
+  /** Support for structured tables */
+  tables: Table[];
+}
+
 export type MergeMode = "delete" | "archive";
 
-export type SearchScope = "all" | "links" | "tasks" | "notes" | "reminders" | "tools";
+export type SearchScope = "all" | "links" | "tasks" | "notes" | "reminders" | "tools" | "docs";
 
 export type SearchSort = "relevance" | "date-desc" | "date-asc" | "due-date-asc" | "favorited";
 
@@ -144,6 +222,14 @@ export interface Settings {
   /** Enable quick capture hotkey overlay */
   quickCaptureEnabled: boolean;
   theme: "light" | "dark" | "system";
+  /** Accent colour theme applied via the data-accent attribute */
+  accent: AccentTheme;
+  /** Monitor clipboard and offer Quick Capture when new URL/text is detected */
+  clipboardMonitor: boolean;
+  /** Show NLP parse preview in Quick Capture before saving */
+  nlpQuickCapture: boolean;
+  /** Multi-device sync: enable manual sync panel */
+  syncEnabled: boolean;
 }
 
 export interface WorkspaceData {
@@ -153,17 +239,22 @@ export interface WorkspaceData {
   tasks: Task[];
   notes: Note[];
   reminders: Reminder[];
+  docs: Doc[];
   settings: Settings;
   dismissedMatches: string[];
   onboarded: boolean;
 }
 
-export const COLLECTION: Record<ItemType, "links" | "tools" | "tasks" | "notes" | "reminders"> = {
+export const COLLECTION: Record<
+  ItemType,
+  "links" | "tools" | "tasks" | "notes" | "reminders" | "docs"
+> = {
   link: "links",
   tool: "tools",
   task: "tasks",
   note: "notes",
   reminder: "reminders",
+  doc: "docs",
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -178,6 +269,10 @@ export const DEFAULT_SETTINGS: Settings = {
   searchEnabled: true,
   quickCaptureEnabled: true,
   theme: "system",
+  accent: "default",
+  clipboardMonitor: false,
+  nlpQuickCapture: true,
+  syncEnabled: false,
 };
 
 export const LINK_STATUSES: { value: LinkStatus; label: string; hint: string }[] = [
@@ -231,6 +326,7 @@ export const ITEM_LABEL: Record<ItemType, { one: string; many: string }> = {
   task: { one: "task", many: "tasks" },
   note: { one: "note", many: "notes" },
   reminder: { one: "reminder", many: "reminders" },
+  doc: { one: "document", many: "documents" },
 };
 
 const PRIORITY_RANK_MAP: Record<Priority, number> = {

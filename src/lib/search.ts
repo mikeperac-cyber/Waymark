@@ -17,88 +17,75 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
   if (!q.trim()) return [];
 
   const lowerQ = q.toLowerCase();
+  const queryTokens = tokenize(lowerQ);
   const results: SearchResult[] = [];
+
+  function scoreText(haystack: string): number {
+    const lowerH = haystack.toLowerCase();
+    if (queryTokens.length === 0) return 0;
+    if (queryTokens.length === 1) {
+      return lowerH.includes(lowerQ.trim()) ? 10 : 0;
+    }
+    let hits = 0;
+    for (const tok of queryTokens) {
+      if (lowerH.includes(tok)) hits++;
+    }
+    if (hits === 0) return 0;
+    const phraseBonus = lowerH.includes(lowerQ.trim()) ? 5 : 0;
+    return Math.round((hits / queryTokens.length) * 10) + phraseBonus;
+  }
+
+  function matchTags(itemTags: string[]): boolean {
+    return itemTags.some((t) => t.toLowerCase().includes(lowerQ) || queryTokens.some((tok) => t.toLowerCase().includes(tok)));
+  }
 
   // Search links
   for (const link of data.links) {
-    const fields = [];
+    const fields: string[] = [];
     const text = `${link.title} ${link.url} ${link.description} ${link.tags.join(" ")}`;
-    if (text.toLowerCase().includes(lowerQ)) {
-      fields.push("title", "url", "description", "tags");
-    }
-    if (link.tags.some((t) => t.toLowerCase().includes(lowerQ))) {
-      fields.push("tags");
-    }
+    const sc = scoreText(text);
+    if (sc > 0) fields.push("title", "url", "description", "tags");
+    if (matchTags(link.tags)) fields.push("tags");
     if (fields.length > 0) {
       results.push({
-        id: link.id,
-        type: "link",
-        title: link.title,
-        excerpt: truncate(text, 120),
-        score: 100 - fields.length * 10,
-        matchedFields: fields,
-        createdAt: link.createdAt,
-        updatedAt: link.updatedAt,
-        tags: link.tags,
-        dueDate: null,
-        favorite: link.favorite,
-        pinned: false,
+        id: link.id, type: "link", title: link.title,
+        excerpt: truncate(text, 120), score: 100 - fields.length * 10 + sc,
+        matchedFields: fields, createdAt: link.createdAt, updatedAt: link.updatedAt,
+        tags: link.tags, dueDate: null, favorite: link.favorite, pinned: false,
       });
     }
   }
 
   // Search tasks
   for (const task of data.tasks) {
-    const fields = [];
+    const fields: string[] = [];
     const text = `${task.title} ${task.details} ${task.tags?.join(" ")}`;
-    if (text.toLowerCase().includes(lowerQ)) {
-      fields.push("title", "details");
-    }
-    if ((task.tags ?? []).some((t) => t.toLowerCase().includes(lowerQ))) {
-      fields.push("tags");
-    }
+    const sc = scoreText(text);
+    if (sc > 0) fields.push("title", "details");
+    if (matchTags(task.tags ?? [])) fields.push("tags");
     if (fields.length > 0) {
       results.push({
-        id: task.id,
-        type: "task",
-        title: task.title,
-        excerpt: truncate(text, 120),
-        score: 100 - fields.length * 10,
-        matchedFields: fields,
-        createdAt: task.createdAt,
-        updatedAt: task.updatedAt,
-        tags: task.tags ?? [],
-        dueDate: task.dueDate,
-        favorite: false,
-        pinned: false,
+        id: task.id, type: "task", title: task.title,
+        excerpt: truncate(text, 120), score: 100 - fields.length * 10 + sc,
+        matchedFields: fields, createdAt: task.createdAt, updatedAt: task.updatedAt,
+        tags: task.tags ?? [], dueDate: task.dueDate, favorite: false, pinned: false,
       });
     }
   }
 
   // Search notes
   for (const note of data.notes) {
-    const fields = [];
+    const fields: string[] = [];
     const text = `${note.title} ${note.body} ${note.tags.join(" ")}`;
-    if (text.toLowerCase().includes(lowerQ)) {
-      fields.push("title", "body");
-    }
-    if (note.tags.some((t) => t.toLowerCase().includes(lowerQ))) {
-      fields.push("tags");
-    }
+    const sc = scoreText(text);
+    if (sc > 0) fields.push("title", "body");
+    if (matchTags(note.tags)) fields.push("tags");
     if (fields.length > 0) {
       results.push({
-        id: note.id,
-        type: "note",
-        title: note.title,
-        excerpt: truncate(text, 120),
-        score: 100 - fields.length * 10,
-        matchedFields: fields,
-        createdAt: note.createdAt,
-        updatedAt: note.updatedAt,
-        tags: note.tags,
-        dueDate: null,
-        favorite: false,
-        pinned: note.pinned,
+        id: note.id, type: "note", title: note.title,
+        excerpt: truncate(text, 120), score: 100 - fields.length * 10 + sc,
+        matchedFields: fields, createdAt: note.createdAt, updatedAt: note.updatedAt,
+        tags: note.tags, dueDate: null, favorite: false, pinned: note.pinned,
       });
     }
   }
@@ -107,51 +94,48 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
   for (const reminder of data.reminders) {
     const fields: string[] = [];
     const text = `${reminder.title} ${reminder.message}`;
-    if (text.toLowerCase().includes(lowerQ)) {
-      fields.push("title", "message");
-    }
+    const sc = scoreText(text);
+    if (sc > 0) fields.push("title", "message");
     if (fields.length > 0) {
       results.push({
-        id: reminder.id,
-        type: "reminder",
-        title: reminder.title,
-        excerpt: truncate(text, 120),
-        score: 100 - fields.length * 10,
-        matchedFields: fields,
-        createdAt: reminder.createdAt,
-        updatedAt: reminder.updatedAt,
-        tags: [],
-        dueDate: null,
-        favorite: false,
-        pinned: false,
+        id: reminder.id, type: "reminder", title: reminder.title,
+        excerpt: truncate(text, 120), score: 100 - fields.length * 10 + sc,
+        matchedFields: fields, createdAt: reminder.createdAt, updatedAt: reminder.updatedAt,
+        tags: [], dueDate: null, favorite: false, pinned: false,
+      });
+    }
+  }
+
+  // Search docs
+  for (const doc of data.docs) {
+    const fields: string[] = [];
+    const text = `${doc.title} ${doc.body} ${doc.preview} ${doc.tags.join(" ")} ${doc.attachments.map((a) => a.originalName).join(" ")}`;
+    const sc = scoreText(text);
+    if (sc > 0) fields.push("title", "body", "attachments");
+    if (matchTags(doc.tags)) fields.push("tags");
+    if (fields.length > 0) {
+      results.push({
+        id: doc.id, type: "doc", title: doc.title,
+        excerpt: truncate(text, 120), score: 100 - fields.length * 10 + sc,
+        matchedFields: fields, createdAt: doc.createdAt, updatedAt: doc.updatedAt,
+        tags: doc.tags, dueDate: null, favorite: false, pinned: false,
       });
     }
   }
 
   // Search tools
   for (const tool of data.tools) {
-    const fields = [];
+    const fields: string[] = [];
     const text = `${tool.name} ${tool.description} ${tool.category} ${tool.tags.join(" ")}`;
-    if (text.toLowerCase().includes(lowerQ)) {
-      fields.push("name", "description", "category");
-    }
-    if (tool.tags.some((t) => t.toLowerCase().includes(lowerQ))) {
-      fields.push("tags");
-    }
+    const sc = scoreText(text);
+    if (sc > 0) fields.push("name", "description", "category");
+    if (matchTags(tool.tags)) fields.push("tags");
     if (fields.length > 0) {
       results.push({
-        id: tool.id,
-        type: "tool",
-        title: tool.name,
-        excerpt: truncate(text, 120),
-        score: 100 - fields.length * 10,
-        matchedFields: fields,
-        createdAt: tool.createdAt,
-        updatedAt: tool.updatedAt,
-        tags: tool.tags,
-        dueDate: null,
-        favorite: false,
-        pinned: false,
+        id: tool.id, type: "tool", title: tool.name,
+        excerpt: truncate(text, 120), score: 100 - fields.length * 10 + sc,
+        matchedFields: fields, createdAt: tool.createdAt, updatedAt: tool.updatedAt,
+        tags: tool.tags, dueDate: null, favorite: false, pinned: false,
       });
     }
   }
@@ -176,6 +160,12 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
   });
 
   return sorted.slice(query.offset, query.offset + query.limit);
+}
+
+/** Split a lowercased query string into tokens, stripping common stopwords. */
+function tokenize(q: string): string[] {
+  const STOP = new Set(["the", "a", "an", "is", "are", "was", "were", "in", "on", "at", "to", "for", "of", "and", "or", "it", "this", "that", "with", "from"]);
+  return q.split(/\s+/).filter((t) => t.length > 1 && !STOP.has(t));
 }
 
 function truncate(text: string, max: number): string {

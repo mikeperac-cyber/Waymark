@@ -8,6 +8,7 @@ import type {
   Task,
   Note,
   Reminder,
+  Doc,
   Settings,
   ItemType,
   Step,
@@ -21,6 +22,7 @@ import { uid, nowIso } from "./id";
 import { addDays, today, compareDates } from "./dates";
 import { emptySearchQuery, runUnifiedSearch } from "./search";
 import { downloadTextFile, parseBackup, serializeWorkspace } from "./backup";
+import { tableToCsv } from "./tables";
 
 const STORAGE_KEY = "waymark-data-v1";
 const UNDO_LIMIT = 40;
@@ -40,6 +42,7 @@ export function emptyWorkspace(): WorkspaceData {
     tasks: [],
     notes: [],
     reminders: [],
+    docs: [],
     settings: { ...DEFAULT_SETTINGS },
     dismissedMatches: [],
     onboarded: false,
@@ -57,8 +60,24 @@ export function normalizeTask(t: Task): Task {
   };
 }
 
+/** Fill fields added after a doc was first persisted (attachments/preview). */
+export function normalizeDoc(d: Doc): Doc {
+  return {
+    ...d,
+    tags: d.tags ?? [],
+    attachments: d.attachments ?? [],
+    preview: d.preview ?? "",
+    sheets: d.sheets ?? [],
+    tables: d.tables ?? [],
+  };
+}
+
 export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
-  return { ...data, tasks: data.tasks.map(normalizeTask) };
+  return {
+    ...data,
+    tasks: data.tasks.map(normalizeTask),
+    docs: (data.docs ?? []).map(normalizeDoc),
+  };
 }
 
 function loadWorkspace(): { data: WorkspaceData; error: string | null } {
@@ -204,6 +223,9 @@ interface StoreState {
 
   addReminder: (input: Partial<Reminder> & { title: string; remindAt: string }) => Reminder;
   updateReminder: (id: string, patch: Partial<Reminder>) => void;
+
+  addDoc: (input: Partial<Doc> & { title: string }) => Doc;
+  updateDoc: (id: string, patch: Partial<Doc>) => void;
 
   archiveItem: (type: ItemType, id: string) => void;
   archiveItems: (type: ItemType, ids: string[]) => void;
@@ -521,6 +543,28 @@ export const useStore = create<StoreState>((set, get) => {
       return reminder;
     },
 
+    addDoc: (input) => {
+      const doc: Doc = stamp({
+        id: uid(),
+        title: input.title,
+        body: input.body ?? "",
+        tags: input.tags ?? [],
+        parent: input.parent ?? null,
+        attachments: input.attachments ?? [],
+        preview: input.preview ?? "",
+        sheets: input.sheets ?? [],
+        tables: input.tables ?? [],
+      });
+      commit((d) => ({ ...d, docs: [doc, ...d.docs] }));
+      return doc;
+    },
+
+    updateDoc: (id, patch) =>
+      commit((d) => ({
+        ...d,
+        docs: d.docs.map((x) => (x.id === id ? { ...x, ...patch, updatedAt: nowIso() } : x)),
+      })),
+
     updateReminder: (id, patch) =>
       commit((d) => ({
         ...d,
@@ -587,9 +631,10 @@ export const useStore = create<StoreState>((set, get) => {
         }
         const detach = (p: ParentRef | null): ParentRef | null =>
           p && p.type === type && idSet.has(p.id) ? null : p;
-        next.tasks = next.tasks.map((t) => ({ ...t, parent: detach(t.parent) }));
-        next.notes = next.notes.map((n) => ({ ...n, parent: detach(n.parent) }));
-        next.reminders = next.reminders.map((r) => ({ ...r, parent: detach(r.parent) }));
+        next.tasks = next.tasks.map((t) => ({ ...t, parent: detach(t.parent) })) as Task[];
+        next.notes = next.notes.map((n) => ({ ...n, parent: detach(n.parent) })) as Note[];
+        next.reminders = next.reminders.map((r) => ({ ...r, parent: detach(r.parent) })) as Reminder[];
+        next.docs = next.docs.map((doc) => ({ ...doc, parent: detach(doc.parent) })) as Doc[];
         return next;
       });
     },
@@ -689,13 +734,15 @@ export const useStore = create<StoreState>((set, get) => {
         | ({ type: "tool" } & Tool)
         | ({ type: "task" } & Task)
         | ({ type: "note" } & Note)
-        | ({ type: "reminder" } & Reminder);
+        | ({ type: "reminder" } & Reminder)
+        | ({ type: "doc" } & Doc);
       const allItems: ExportItem[] = [
         ...(include("link") ? data.links.map((l) => ({ type: "link" as const, ...l })) : []),
         ...(include("tool") ? data.tools.map((t) => ({ type: "tool" as const, ...t })) : []),
         ...(include("task") ? data.tasks.map((t) => ({ type: "task" as const, ...normalizeTask(t) })) : []),
         ...(include("note") ? data.notes.map((n) => ({ type: "note" as const, ...n })) : []),
         ...(include("reminder") ? data.reminders.map((r) => ({ type: "reminder" as const, ...r })) : []),
+        ...(include("doc") ? data.docs.map((d) => ({ type: "doc" as const, ...d })) : []),
       ];
       const base = `waymark-export-${today()}`;
       if (format === "json") {
@@ -717,6 +764,20 @@ export const useStore = create<StoreState>((set, get) => {
               return [item.type, item.title, "", item.body, "", item.pinned ? "pinned" : "", item.tags.join("; "), "", ""];
             case "reminder":
               return [item.type, item.title, "", item.message, item.remindAt, item.done ? "done" : "pending", "", "", item.repeat];
+            case "doc":
+              return [
+                item.type,
+                item.title,
+                "",
+                [item.body, ...item.tables.map((table) => `${table.name}\n${tableToCsv(table)}`)]
+                  .filter(Boolean)
+                  .join("\n\n"),
+                "",
+                item.attachments.map((a) => a.originalName).join("; "),
+                item.tags.join("; "),
+                "",
+                "",
+              ];
           }
         });
         const csv = [header, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
@@ -765,6 +826,28 @@ export const useStore = create<StoreState>((set, get) => {
               if (item.repeat !== "none") lines.push(`Repeat: ${item.repeat}`);
               lines.push("");
               break;
+            case "doc":
+              lines.push(`## Document: ${item.title}`, "");
+              if (item.body) lines.push(item.body, "");
+              for (const table of item.tables) {
+                const markdownCell = (value: string) => value.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+                lines.push(`### ${table.name}`, "");
+                lines.push(`| ${table.headers.map(markdownCell).join(" | ")} |`);
+                lines.push(`| ${table.headers.map(() => "---").join(" | ")} |`);
+                for (const row of table.rows)
+                  lines.push(`| ${table.headers.map((_, i) => markdownCell(row[i] ?? "")).join(" | ")} |`);
+                lines.push("");
+              }
+              if (item.attachments.length) {
+                lines.push("Attachments:");
+                for (const a of item.attachments) {
+                  const size = a.size ? `, ${a.size} bytes` : "";
+                  lines.push(`- ${a.originalName} (${a.format}${size})`);
+                }
+              }
+              if (item.tags.length) lines.push(`Tags: ${item.tags.join(", ")}`, "");
+              lines.push("");
+              break;
           }
         }
         downloadTextFile(`${base}.md`, lines.join("\n"), "text/markdown");
@@ -775,14 +858,13 @@ export const useStore = create<StoreState>((set, get) => {
       try {
         const text = await file.text();
         const data = normalizeWorkspace(parseBackup(text));
-        const confirmed = confirm(
-          `Replace your current workspace with this import?\n\nThis overwrites all existing items with ${data.links.length} links, ${data.tools.length} tools, ${data.tasks.length} tasks, ${data.notes.length} notes and ${data.reminders.length} reminders.`,
-        );
-        if (!confirmed) return false;
         get().replaceAll(data);
+        toast.success(
+          `Workspace replaced with ${data.links.length} links, ${data.tools.length} tools, ${data.tasks.length} tasks, ${data.notes.length} notes, ${data.reminders.length} reminders and ${data.docs.length} documents.`,
+        );
         return true;
       } catch (err) {
-        alert("Failed to import file: " + (err instanceof Error ? err.message : String(err)));
+        toast.error("Failed to import file: " + (err instanceof Error ? err.message : String(err)));
         return false;
       }
     },
@@ -808,11 +890,11 @@ export function useActiveLinks(): LinkItem[] {
 
 export interface TagInfo {
   name: string;
-  counts: { link: number; tool: number; note: number };
+  counts: { link: number; tool: number; note: number; doc: number };
   total: number;
 }
 
-/** Aggregate tag usage across links, tools and notes (archived items excluded). */
+/** Aggregate tag usage across links, tools, notes and docs (archived items excluded). */
 export function collectTags(data: WorkspaceData): TagInfo[] {
   const map = new Map<string, TagInfo["counts"]>();
   const displayNames = new Map<string, string>();
@@ -823,7 +905,7 @@ export function collectTags(data: WorkspaceData): TagInfo[] {
     if (!displayNames.has(key)) displayNames.set(key, cleaned);
     let c = map.get(key);
     if (!c) {
-      c = { link: 0, tool: 0, note: 0 };
+      c = { link: 0, tool: 0, note: 0, doc: 0 };
       map.set(key, c);
     }
     c[kind] += 1;
@@ -840,9 +922,13 @@ export function collectTags(data: WorkspaceData): TagInfo[] {
     if (n.archivedAt) continue;
     for (const t of n.tags) bump(t, "note");
   }
+  for (const d of data.docs) {
+    if (d.archivedAt) continue;
+    for (const t of d.tags) bump(t, "doc");
+  }
   return [...map.entries()]
     .map(([key, counts]) => {
-      const total = counts.link + counts.tool + counts.note;
+      const total = counts.link + counts.tool + counts.note + counts.doc;
       return { name: displayNames.get(key) ?? key, counts, total };
     })
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
@@ -850,7 +936,7 @@ export function collectTags(data: WorkspaceData): TagInfo[] {
 
 /**
  * Rename a tag everywhere (case-insensitive match) in a single undoable
- * commit. Applies to links, tools and notes. Returns true if anything changed.
+ * commit. Applies to links, tools, notes and documents. Returns true if anything changed.
  */
 export function renameTagEverywhere(data: WorkspaceData, from: string, to: string): WorkspaceData | null {
   const target = to.trim();
@@ -858,7 +944,10 @@ export function renameTagEverywhere(data: WorkspaceData, from: string, to: strin
   const lower = from.toLowerCase();
   const has = (tags: string[]) => tags.some((t) => t.toLowerCase() === lower);
   const changed =
-    data.links.some((l) => has(l.tags)) || data.tools.some((t) => has(t.tags)) || data.notes.some((n) => has(n.tags));
+    data.links.some((l) => has(l.tags)) ||
+    data.tools.some((t) => has(t.tags)) ||
+    data.notes.some((n) => has(n.tags)) ||
+    data.docs.some((d) => has(d.tags));
   if (!changed) return null;
   const map = (tags: string[]) => {
     const seen = new Set<string>();
@@ -877,6 +966,7 @@ export function renameTagEverywhere(data: WorkspaceData, from: string, to: strin
     links: data.links.map((l) => (has(l.tags) ? { ...l, tags: map(l.tags) } : l)),
     tools: data.tools.map((t) => (has(t.tags) ? { ...t, tags: map(t.tags) } : t)),
     notes: data.notes.map((n) => (has(n.tags) ? { ...n, tags: map(n.tags) } : n)),
+    docs: data.docs.map((d) => (has(d.tags) ? { ...d, tags: map(d.tags) } : d)),
   };
 }
 
@@ -890,7 +980,8 @@ export function removeTagEverywhere(data: WorkspaceData, tag: string): Workspace
   const changed =
     data.links.some((l) => has(l.tags)) ||
     data.tools.some((t) => has(t.tags)) ||
-    data.notes.some((n) => has(n.tags));
+    data.notes.some((n) => has(n.tags)) ||
+    data.docs.some((d) => has(d.tags));
   if (!changed) return null;
   const map = (tags: string[]) => tags.filter((t) => t.toLowerCase() !== lower);
   return {
@@ -898,5 +989,6 @@ export function removeTagEverywhere(data: WorkspaceData, tag: string): Workspace
     links: data.links.map((l) => (has(l.tags) ? { ...l, tags: map(l.tags) } : l)),
     tools: data.tools.map((t) => (has(t.tags) ? { ...t, tags: map(t.tags) } : t)),
     notes: data.notes.map((n) => (has(n.tags) ? { ...n, tags: map(n.tags) } : n)),
+    docs: data.docs.map((d) => (has(d.tags) ? { ...d, tags: map(d.tags) } : d)),
   };
 }

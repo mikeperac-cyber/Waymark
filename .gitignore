@@ -8,3 +8,14 @@ Waymark-Portable-x64.exe
 Waymark-Setup-x64.exe
 Waymark-Setup-x64.exe.blockmap
 Waymark-win32-x64/
+
+# Temporary build/run helper scripts
+started.flag
+dist.done
+_install.ps1
+_pkg.cmd
+_run_installed.ps1
+_start_build.ps1
+
+# npm lockfile (project uses bun.lockb)
+package-lock.json

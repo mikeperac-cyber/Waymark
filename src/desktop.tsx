@@ -21,6 +21,7 @@ const ToolsPage = lazy(() => import("@/routes/tools").then((m) => ({ default: m.
 const ToolPage = lazy(() => import("@/routes/tools.$toolId").then((m) => ({ default: m.ToolPage })));
 const TasksPage = lazy(() => import("@/routes/tasks").then((m) => ({ default: m.TasksPage })));
 const NotesPage = lazy(() => import("@/routes/notes").then((m) => ({ default: m.NotesPage })));
+const DocsPage = lazy(() => import("@/routes/docs").then((m) => ({ default: m.DocsPage })));
 const RemindersPage = lazy(() =>
   import("@/routes/reminders").then((m) => ({ default: m.RemindersPage })),
 );
@@ -30,6 +31,15 @@ const TagsPage = lazy(() => import("@/routes/tags").then((m) => ({ default: m.Ta
 const ArchivePage = lazy(() => import("@/routes/archive").then((m) => ({ default: m.ArchivePage })));
 const SettingsPage = lazy(() =>
   import("@/routes/settings").then((m) => ({ default: m.SettingsPage })),
+);
+const EisenhowerPage = lazy(() =>
+  import("@/routes/eisenhower").then((m) => ({ default: m.EisenhowerPage })),
+);
+const DependencyGraphPage = lazy(() =>
+  import("@/components/dependency-graph").then((m) => ({ default: m.DependencyGraphPage })),
+);
+const SavedViewsPage = lazy(() =>
+  import("@/routes/saved-views").then((m) => ({ default: m.SavedViewsPage })),
 );
 
 const root = createRootRoute({
@@ -99,6 +109,24 @@ export const routeTree = root.addChildren([
   }),
   createRoute({
     getParentRoute: () => root,
+    path: "eisenhower",
+    component: EisenhowerPage,
+    head: () => pageHead("Eisenhower Matrix", "Prioritise tasks by urgency and importance."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "dependencies",
+    component: DependencyGraphPage,
+    head: () => pageHead("Task Dependency Graph", "Visualise task order and blockers."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "saved-views",
+    component: SavedViewsPage,
+    head: () => pageHead("Saved Views", "Quick-apply your most-used search filters."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
     path: "tags",
     component: TagsPage,
     head: () => pageHead("Tags", "Your personal Waymark workspace."),
@@ -108,6 +136,12 @@ export const routeTree = root.addChildren([
     path: "notes",
     component: NotesPage,
     head: () => pageHead("Notes", "Your personal Waymark workspace."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "docs",
+    component: DocsPage,
+    head: () => pageHead("Documents", "Your personal Waymark workspace."),
   }),
   createRoute({
     getParentRoute: () => root,

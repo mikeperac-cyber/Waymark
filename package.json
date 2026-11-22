@@ -16,7 +16,9 @@
     "desktop:package": "node scripts/rebuild-exe.mjs",
     "desktop:dist": "bun run desktop:build && electron-builder --win --x64",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "ci": "tsc --noEmit && vitest run"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",
@@ -39,6 +41,7 @@
     "@vitejs/plugin-react": "^5.0.0",
     "electron": "45.0.0",
     "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2",
     "jsdom": "^26.1.0",
     "rcedit": "^4.0.1",
     "tailwindcss": "^4.1.11",

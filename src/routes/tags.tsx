@@ -46,7 +46,7 @@ export function TagsPage() {
         <EmptyState
           icon={<TagsIcon />}
           title={tags.length ? "No tags match" : "No tags yet"}
-          body={tags.length ? "" : "Add tags to links, tools and notes, and they will show up here."}
+          body={tags.length ? "" : "Add tags to links, tools, notes, and documents, and they will show up here."}
         />
       ) : (
         <div className="divide-y divide-border border-y border-border">
@@ -76,6 +76,7 @@ export function TagsPage() {
                     </div>
                   ) : (
                     <button
+                      type="button"
                       className="font-medium hover:text-primary hover:underline"
                       onClick={() => setSelectedTag((current) => current === t.name ? null : t.name)}
                     >
@@ -97,6 +98,11 @@ export function TagsPage() {
                   {t.counts.note > 0 && (
                     <Link className="text-primary hover:underline" to="/notes">
                       {t.counts.note} {t.counts.note === 1 ? "note" : "notes"}
+                    </Link>
+                  )}
+                  {t.counts.doc > 0 && (
+                    <Link className="text-primary hover:underline" to="/docs">
+                      {t.counts.doc} {t.counts.doc === 1 ? "document" : "documents"}
                     </Link>
                   )}
                 </div>
@@ -134,6 +140,7 @@ export function TagsPage() {
               ["Links", data.links.filter((x) => !x.archivedAt && x.tags.some((tag) => tag.toLowerCase() === selected)).map((x) => x.title)],
               ["Tools", data.tools.filter((x) => !x.archivedAt && x.tags.some((tag) => tag.toLowerCase() === selected)).map((x) => x.name)],
               ["Notes", data.notes.filter((x) => !x.archivedAt && x.tags.some((tag) => tag.toLowerCase() === selected)).map((x) => x.title)],
+              ["Documents", data.docs.filter((x) => !x.archivedAt && x.tags.some((tag) => tag.toLowerCase() === selected)).map((x) => x.title)],
             ] as const).map(([label, items]) => (
               <div key={label}>
                 <h3 className="eyebrow mb-2">{label} · {items.length}</h3>
@@ -152,7 +159,7 @@ export function TagsPage() {
         open={Boolean(removing)}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={`Remove tag “${removing}”?`}
-        body="The tag will be removed from every link, tool and note that uses it. You can undo this."
+        body="The tag will be removed from every link, tool, note, and document that uses it. You can undo this."
         confirmLabel="Remove tag"
         onConfirm={() => removing && commitRemove(removing)}
       />

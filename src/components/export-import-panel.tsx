@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { PageHeader, btnPrimary, btnSecondary, btnGhost, inputCls, Select } from "@/components/common";
+import { PageHeader, btnPrimary, btnSecondary, btnGhost, inputCls, Select, ConfirmDialog } from "@/components/common";
 import { cn } from "@/lib/utils";
 
 export function ExportImportPanel() {
@@ -10,13 +10,19 @@ export function ExportImportPanel() {
   const [mode, setMode] = useState<"export" | "import">("export");
   const [format, setFormat] = useState<"json" | "csv" | "md">("json");
   const [file, setFile] = useState<File | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const handleExport = () => {
     if (!format) return;
     exportWorkspace(format);
   };
 
-  const handleImport = async () => {
+  const handleImport = () => {
+    if (!file) return;
+    setConfirmOpen(true);
+  };
+
+  const doImport = async () => {
     if (!file) return;
     const success = await importWorkspace(file);
     if (success) setFile(null);
@@ -38,7 +44,7 @@ export function ExportImportPanel() {
         }
       >
         <p className="text-sm text-muted-foreground">
-          Export your workspace data at any time. Importing a JSON backup replaces your current
+          Export your workspace data, including documents and tables, at any time. Importing a JSON backup replaces your current
           workspace after confirmation. All data stays on your device.
         </p>
       </PageHeader>
@@ -59,7 +65,7 @@ export function ExportImportPanel() {
               <Download className="h-4 w-4" /> Export
             </button>
           </div>
-          <p className="text-xs text-muted-foreground">Exports all links, tasks, notes, reminders, and tools.</p>
+          <p className="text-xs text-muted-foreground">Exports links, tools, tasks, notes, reminders, documents, and tables.</p>
         </div>
       )}
 
@@ -85,6 +91,15 @@ export function ExportImportPanel() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Replace workspace?"
+        body="This will overwrite all existing items with the data from the selected backup file. This cannot be undone (though you can undo from the toolbar)."
+        confirmLabel="Replace workspace"
+        onConfirm={doImport}
+      />
     </div>
   );
 }

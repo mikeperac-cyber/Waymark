@@ -18,8 +18,15 @@ export function parseBackup(text: string): WorkspaceData {
   const data = (raw as { data?: unknown })?.data ?? raw;
   const w = data as Partial<WorkspaceData>;
   if (!w || typeof w !== "object") throw new Error("That file does not look like a Waymark backup.");
-  for (const key of ["links", "tools", "tasks", "notes", "reminders"] as const) {
-    if (!Array.isArray(w[key])) throw new Error(`The backup is missing its ${key} list.`);
+  for (const key of [
+    "links",
+    "tools",
+    "tasks",
+    "notes",
+    "reminders",
+  ] as const) {
+    if (!Array.isArray(w[key]))
+      throw new Error(`The backup is missing its ${key} list.`);
   }
   return {
     version: BACKUP_VERSION,
@@ -28,6 +35,9 @@ export function parseBackup(text: string): WorkspaceData {
     tasks: w.tasks!,
     notes: w.notes!,
     reminders: w.reminders!,
+    // Documents were introduced after the first backup format shipped.
+    // Treat their absence as an empty collection so older backups remain valid.
+    docs: Array.isArray(w.docs) ? w.docs : [],
     settings: { ...DEFAULT_SETTINGS, ...(w.settings ?? {}) },
     dismissedMatches: Array.isArray(w.dismissedMatches) ? w.dismissedMatches : [],
     onboarded: Boolean(w.onboarded),

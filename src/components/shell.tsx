@@ -25,6 +25,10 @@ import {
   Tags as TagsIcon,
   Columns3,
   Zap,
+  FileText,
+  Grid3x3,
+  Bookmark,
+  GitBranch,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { findDuplicateLinks, findDuplicateTools, findDuplicateNotes } from "@/lib/matching";
@@ -33,20 +37,22 @@ import { displayUrl } from "@/lib/url";
 import { serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { today, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { LinkDialog, ToolDialog, TaskDialog, NoteDialog, ReminderDialog } from "./dialogs";
+import { LinkDialog, ToolDialog, TaskDialog, NoteDialog, ReminderDialog, DocDialog } from "./dialogs";
 import { QuickCaptureOverlay } from "./quick-capture-overlay";
 import { btnPrimary, btnSecondary, useDebounced } from "./common";
 import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
 import { useAutoBackup } from "@/hooks/use-auto-backup";
+import { useClipboardMonitor } from "@/hooks/use-clipboard-monitor";
 import { collectTags } from "@/lib/store";
 import logo from "@/assets/logo.png";
 
-type DialogKind = "link" | "tool" | "task" | "note" | "reminder";
+type DialogKind = "link" | "tool" | "task" | "note" | "reminder" | "doc";
 
 /* ---------- Electron title bar ---------- */
 
 function TitleBar() {
   const [maximized, setMaximized] = useState(false);
+  const closeToTray = useStore((s) => s.data.settings.closeToTray);
   const b = bridge();
 
   useEffect(() => {
@@ -57,22 +63,39 @@ function TitleBar() {
 
   if (!b) return null;
   return (
-    <div className="app-drag flex h-9 shrink-0 select-none items-center justify-between bg-sidebar pl-3 text-sidebar-foreground">
-      <div className="flex items-center gap-2 text-xs font-semibold tracking-wide">
+    <div className="flex h-10 shrink-0 select-none items-center justify-between border-b border-sidebar-border bg-sidebar pl-3 text-sidebar-foreground">
+      <div className="app-drag flex h-full items-center gap-2 text-xs font-semibold tracking-wide">
         <img src={logo} alt="" className="h-4 w-4 rounded-sm" />
         Waymark
       </div>
-      <div className="app-no-drag flex h-full items-stretch">
-        <button onClick={b.minimize} className="px-3.5 hover:bg-sidebar-accent" title="Minimize">
+      {/* Keep controls outside the drag region and wrap bridge calls so React's
+          click event is not sent through contextBridge as an argument. */}
+      <div className="app-drag h-full flex-1" />
+      <div className="app-no-drag flex h-full items-stretch" role="toolbar" aria-label="Window controls">
+        <button
+          type="button"
+          onClick={() => b.minimize()}
+          className="app-no-drag h-full w-12 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          title="Minimize"
+          aria-label="Minimize Waymark"
+        >
           <Minus className="h-3.5 w-3.5" />
         </button>
-        <button onClick={b.maximizeToggle} className="px-3.5 hover:bg-sidebar-accent" title="Maximize">
+        <button
+          type="button"
+          onClick={() => b.maximizeToggle()}
+          className="app-no-drag h-full w-12 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          title={maximized ? "Restore" : "Maximize"}
+          aria-label={maximized ? "Restore Waymark" : "Maximize Waymark"}
+        >
           {maximized ? <Copy className="h-3 w-3" /> : <Square className="h-3 w-3" />}
         </button>
         <button
-          onClick={b.close}
-          className="px-3.5 hover:bg-destructive hover:text-destructive-foreground"
-          title="Close"
+          type="button"
+          onClick={() => b.close()}
+          className="app-no-drag h-full w-12 text-sidebar-muted transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-destructive"
+          title={closeToTray ? "Hide Waymark to the system tray" : "Close Waymark"}
+          aria-label={closeToTray ? "Hide Waymark to the system tray" : "Close Waymark"}
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -123,10 +146,10 @@ function Sidebar({
   const [addOpen, setAddOpen] = useState(false);
 
   // Debounce the O(n²) dedupe scans so rapid edits don't recompute per keystroke.
-  const dupLinks = useDebounced(data.links, 300);
-  const dupTools = useDebounced(data.tools, 300);
-  const dupNotes = useDebounced(data.notes, 300);
-  const dupDismissed = useDebounced(data.dismissedMatches, 300);
+  const dupLinks = useDebounced(data.links, 1000);
+  const dupTools = useDebounced(data.tools, 1000);
+  const dupNotes = useDebounced(data.notes, 1000);
+  const dupDismissed = useDebounced(data.dismissedMatches, 1000);
   const dupCount = useMemo(
     () =>
       findDuplicateLinks(dupLinks, dupDismissed).length +
@@ -143,6 +166,7 @@ function Sidebar({
     let tasks = 0;
     let reminders = 0;
     let notes = 0;
+    let docs = 0;
     let archived = 0;
 
     for (const l of data.links) {
@@ -165,9 +189,13 @@ function Sidebar({
       if (n.archivedAt) archived++;
       else notes++;
     }
+    for (const d of data.docs) {
+      if (d.archivedAt) archived++;
+      else docs++;
+    }
 
-    return { links, tools, tasks, reminders, notes, archived };
-  }, [data.links, data.tools, data.tasks, data.reminders, data.notes]);
+    return { links, tools, tasks, reminders, notes, docs, archived };
+  }, [data.links, data.tools, data.tasks, data.reminders, data.notes, data.docs]);
 
   const quickAdd: { kind: DialogKind; label: string; icon: ReactNode }[] = [
     { kind: "link", label: "New link", icon: <Link2 className="h-4 w-4" /> },
@@ -175,6 +203,7 @@ function Sidebar({
     { kind: "task", label: "New task", icon: <ListChecks className="h-4 w-4" /> },
     { kind: "reminder", label: "New reminder", icon: <Bell className="h-4 w-4" /> },
     { kind: "note", label: "New note", icon: <StickyNote className="h-4 w-4" /> },
+    { kind: "doc", label: "New document", icon: <FileText className="h-4 w-4" /> },
   ];
 
   return (
@@ -237,6 +266,16 @@ function Sidebar({
           label="Task board"
         />
         <NavItem
+          to="/eisenhower"
+          icon={<Grid3x3 className="h-4 w-4" />}
+          label="Eisenhower"
+        />
+        <NavItem
+          to="/dependencies"
+          icon={<GitBranch className="h-4 w-4" />}
+          label="Dependencies"
+        />
+        <NavItem
           to="/reminders"
           icon={<Bell className="h-4 w-4" />}
           label="Reminders"
@@ -248,7 +287,14 @@ function Sidebar({
           label="Notes"
           count={counts.notes}
         />
+        <NavItem
+          to="/docs"
+          icon={<FileText className="h-4 w-4" />}
+          label="Documents"
+          count={counts.docs}
+        />
         <NavItem to="/tags" icon={<TagsIcon className="h-4 w-4" />} label="Tags" count={tagCount} />
+        <NavItem to="/saved-views" icon={<Bookmark className="h-4 w-4" />} label="Saved Views" />
         <div className="my-2 border-t border-sidebar-border" />
         <NavItem
           to="/match"
@@ -377,6 +423,13 @@ function Palette({
                 <StickyNote className="h-4 w-4 text-muted-foreground" /> New note
               </Command.Item>
               <Command.Item
+                value="new document write"
+                onSelect={() => act(() => openDialog("doc"))}
+                className={itemCls}
+              >
+                <FileText className="h-4 w-4 text-muted-foreground" /> New document
+              </Command.Item>
+              <Command.Item
                 value="export backup download json"
                 onSelect={() =>
                   act(() => {
@@ -401,6 +454,7 @@ function Palette({
                 ["/tasks", "Tasks"],
                 ["/reminders", "Reminders"],
                 ["/notes", "Notes"],
+                ["/docs", "Documents"],
                 ["/match", "Match & Merge"],
                 ["/archive", "Archive"],
                 ["/settings", "Settings"],
@@ -578,6 +632,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useReminderScheduler();
   useAutoBackup();
+  useClipboardMonitor();
 
   useEffect(() => {
     useStore.getState().hydrate();
@@ -591,16 +646,24 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const b = bridge();
     if (!b?.setQuickCaptureEnabled) return;
-    void b.setQuickCaptureEnabled(quickCaptureEnabled);
+    void b.setQuickCaptureEnabled(quickCaptureEnabled).then((registered) => {
+      if (quickCaptureEnabled && !registered) {
+        toast.error("Quick capture shortcut is unavailable", {
+          description: "Ctrl+Shift+W may already be in use by another app.",
+        });
+      }
+    });
     return () => {
       void b.setQuickCaptureEnabled?.(false);
     };
   }, [quickCaptureEnabled]);
 
-  // Apply the colour theme (light / dark / follow OS)
+  // Apply the colour theme (light / dark / follow OS) + accent colour
   const theme = useStore((s) => s.data.settings.theme);
+  const accent = useStore((s) => s.data.settings.accent);
   useEffect(() => {
     const root = document.documentElement;
+    root.setAttribute("data-accent", accent);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       root.classList.toggle("dark", theme === "dark" || (theme === "system" && mq.matches));
@@ -609,7 +672,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (theme !== "system") return;
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
-  }, [theme]);
+  }, [theme, accent]);
 
   // React to quick-capture triggers from tray menu / global hotkey
   useEffect(() => {
@@ -694,6 +757,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <TaskDialog open={dialog === "task"} onOpenChange={closeDialog} />
       <NoteDialog open={dialog === "note"} onOpenChange={closeDialog} />
       <ReminderDialog open={dialog === "reminder"} onOpenChange={closeDialog} />
+      <DocDialog open={dialog === "doc"} onOpenChange={closeDialog} />
     </div>
   );
 }

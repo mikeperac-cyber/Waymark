@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, Upload, Bell, RefreshCw } from "lucide-react";
+import { Download, Upload, Bell, RefreshCw, Calendar, Monitor, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { WorkspaceData } from "@/lib/types";
+import { ACCENTS } from "@/lib/types";
 import { parseBackup, serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { today } from "@/lib/dates";
 import { bridge, desktopNotify, type BackupEntry } from "@/lib/platform";
 import { ExportImportPanel } from "@/components/export-import-panel";
+import { downloadICS } from "@/lib/ical";
+import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/sync";
 import { PageHeader, Button, ConfirmDialog, inputCls, Field } from "@/components/common";
 
 export function SettingsPage() {
@@ -61,6 +64,21 @@ export function SettingsPage() {
                 <option value="system">Match system</option>
                 <option value="light">Light</option>
                 <option value="dark">Dark</option>
+              </select>
+            </Field>
+            <Field label="Accent colour">
+              <select
+                className={inputCls}
+                value={data.settings.accent}
+                onChange={(e) =>
+                  updateSettings({ accent: e.target.value as WorkspaceData["settings"]["accent"] })
+                }
+              >
+                {ACCENTS.map((a) => (
+                  <option key={a.value} value={a.value}>
+                    {a.label}
+                  </option>
+                ))}
               </select>
             </Field>
             <Field label="Week starts on">
@@ -256,6 +274,88 @@ export function SettingsPage() {
             </label>
           </section>
         )}
+
+        {/* Quick Capture NLP + Clipboard Monitor */}
+        <section className="mb-8 border-t border-border pt-5">
+          <h2 className="mb-4 font-display text-lg font-semibold">Quick Capture</h2>
+          <label className="mb-3 flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              checked={data.settings.nlpQuickCapture}
+              onChange={(e) => updateSettings({ nlpQuickCapture: e.target.checked })}
+            />
+            <span>
+              Natural-language capture
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Parse syntax like "buy milk tomorrow !high #errands" into structured tasks automatically.
+              </span>
+            </span>
+          </label>
+          <label className="mb-3 flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              checked={data.settings.clipboardMonitor}
+              onChange={(e) => updateSettings({ clipboardMonitor: e.target.checked })}
+            />
+            <span>
+              <Monitor className="mb-0.5 mr-1 inline h-3.5 w-3.5 text-muted-foreground" />
+              Clipboard monitor
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Detect URLs or text copied to your clipboard and offer Quick Capture (desktop only).
+              </span>
+            </span>
+          </label>
+        </section>
+
+        {/* Calendar export */}
+        <section className="mb-8 border-t border-border pt-5">
+          <h2 className="mb-4 font-display text-lg font-semibold">Calendar</h2>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Export tasks with due dates as an ICS calendar file — works with Google Calendar, Outlook, and Apple Calendar.
+          </p>
+          <Button
+            onClick={() => {
+              const tasks = data.tasks.filter((t) => t.dueDate && !t.archivedAt);
+              if (!tasks.length) { toast.error("No tasks with due dates to export."); return; }
+              downloadICS(tasks);
+              toast.success(`Exported ${tasks.length} task${tasks.length === 1 ? "" : "s"} to calendar.`);
+            }}
+          >
+            <Calendar size={16} />
+            Export tasks to calendar (.ics)
+          </Button>
+        </section>
+
+        {/* Sync & Snapshots */}
+        <section className="mb-8 border-t border-border pt-5">
+          <h2 className="mb-4 font-display text-lg font-semibold">Sync &amp; Snapshots</h2>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Export a portable snapshot to transfer your workspace to another device.
+            Import it on the other device via the backup section above.
+          </p>
+          <div className="mb-3 text-xs text-muted-foreground">
+            Device ID: <span className="font-mono">{loadSyncStatus().deviceId}</span>
+            {loadSyncStatus().lastExportAt && (
+              <span className="ml-3">Last export: {new Date(loadSyncStatus().lastExportAt!).toLocaleDateString()}</span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => { const f = exportSnapshot(data); toast.success(`Snapshot saved: ${f}`); }}>
+              <Smartphone size={16} /> Export snapshot
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const md = generateSnapshotMarkdown(data);
+                downloadTextFile(`waymark-summary-${today()}.md`, md, "text/markdown");
+                toast.success("Summary exported.");
+              }}
+            >
+              <Download size={16} /> Export summary
+            </Button>
+          </div>
+        </section>
+
         <ExportImportPanel />
       </div>
 
