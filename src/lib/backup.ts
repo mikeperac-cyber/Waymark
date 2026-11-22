@@ -1,5 +1,5 @@
 import type { WorkspaceData } from "./types";
-import { DEFAULT_SETTINGS } from "./types";
+import { DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
 
 export const BACKUP_VERSION = 1;
 
@@ -38,7 +38,14 @@ export function parseBackup(text: string): WorkspaceData {
     // Documents were introduced after the first backup format shipped.
     // Treat their absence as an empty collection so older backups remain valid.
     docs: Array.isArray(w.docs) ? w.docs : [],
-    settings: { ...DEFAULT_SETTINGS, ...(w.settings ?? {}) },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...(w.settings ?? {}),
+      premium: { ...DEFAULT_PREMIUM_SETTINGS, ...(w.settings?.premium ?? {}) },
+    },
+    focusSessions: Array.isArray(w.focusSessions) ? w.focusSessions : [],
+    journalEntries: Array.isArray(w.journalEntries) ? w.journalEntries : [],
+    toolComparisons: Array.isArray(w.toolComparisons) ? w.toolComparisons : [],
     dismissedMatches: Array.isArray(w.dismissedMatches) ? w.dismissedMatches : [],
     onboarded: Boolean(w.onboarded),
   };

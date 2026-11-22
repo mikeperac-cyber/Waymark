@@ -5,18 +5,21 @@ import { useStore } from "@/lib/store";
 import type { WorkspaceData } from "@/lib/types";
 import { ACCENTS } from "@/lib/types";
 import { parseBackup, serializeWorkspace, downloadTextFile } from "@/lib/backup";
+import { parseBookmarkFile, bookmarksToLinks, exportBookmarksHtml } from "@/lib/bookmarks";
 import { today } from "@/lib/dates";
 import { bridge, desktopNotify, type BackupEntry } from "@/lib/platform";
 import { ExportImportPanel } from "@/components/export-import-panel";
 import { downloadICS } from "@/lib/ical";
 import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/sync";
-import { PageHeader, Button, ConfirmDialog, inputCls, Field } from "@/components/common";
+import { PageHeader, Button, ConfirmDialog, inputCls, Field, Select } from "@/components/common";
 
 export function SettingsPage() {
   const data = useStore((s) => s.data);
   const updateSettings = useStore((s) => s.updateSettings);
   const replaceAll = useStore((s) => s.replaceAll);
   const file = useRef<HTMLInputElement>(null);
+  const bookmarksFile = useRef<HTMLInputElement>(null);
+  const bookmarksImportFile = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<WorkspaceData | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const desktop = bridge();
@@ -91,6 +94,20 @@ export function SettingsPage() {
                 <option value={0}>Sunday</option>
               </select>
             </Field>
+            <Field label="Sidebar">
+              <select
+                className={inputCls}
+                value={data.settings.sidebarMode}
+                onChange={(e) => updateSettings({ sidebarMode: e.target.value as WorkspaceData["settings"]["sidebarMode"] })}
+              >
+                <option value="expanded">Expanded (full labels)</option>
+                <option value="collapsed">Collapsed (icons only)</option>
+                <option value="hidden">Hidden</option>
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Toggle anytime with the sidebar button in the title bar, or Ctrl+B.
+              </p>
+            </Field>
           </div>
         </section>
 
@@ -120,6 +137,57 @@ export function SettingsPage() {
                 Refresh snapshots
               </Button>
             )}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
+            <Button
+              onClick={() => {
+                const html = exportBookmarksHtml(data.links);
+                downloadTextFile(`waymark-bookmarks-${today()}.html`, html, "text/html");
+              }}
+            >
+              <Download size={16} />
+              Export links as bookmarks HTML
+            </Button>
+            <Button variant="secondary" onClick={() => bookmarksImportFile.current?.click()}>
+              <Upload size={16} />
+              Import bookmarks HTML
+            </Button>
+            <input
+              ref={bookmarksFile}
+              type="file"
+              accept=".html,.htm"
+              hidden
+              onChange={async (e) => {
+                // Export path handled by downloadTextFile below
+              }}
+            />
+            <input
+              ref={bookmarksImportFile}
+              type="file"
+              accept=".html,.htm"
+              hidden
+              onChange={async (e) => {
+                const selected = e.target.files?.[0];
+                e.target.value = "";
+                if (!selected) return;
+                try {
+                  const html = await selected.text();
+                  const bookmarks = parseBookmarkFile(html);
+                  const links = bookmarksToLinks(bookmarks);
+                  if (links.length === 0) {
+                    toast.error("No links found in the bookmarks file.");
+                    return;
+                  }
+                  const { addLinks } = useStore.getState();
+                  addLinks(
+                    links.map((l) => ({ url: l.url, title: l.title, description: l.description, tags: l.tags })),
+                  );
+                  toast.success(`Imported ${links.length} bookmark${links.length === 1 ? "" : "s"}.`);
+                } catch (err) {
+                  toast.error("Failed to import bookmarks: " + (err instanceof Error ? err.message : String(err)));
+                }
+              }}
+            />
           </div>
           {desktop && (
             <label className="mt-4 flex items-start gap-3 text-sm">
@@ -235,44 +303,134 @@ export function SettingsPage() {
         </section>
 
         {bridge() && (
-          <section className="border-t border-border pt-5">
-            <h2 className="mb-4 font-display text-lg font-semibold">Desktop</h2>
-            <label className="mb-3 flex gap-3 text-sm">
-              <input
-                type="checkbox"
-                checked={data.settings.closeToTray}
-                onChange={(e) => {
-                  updateSettings({ closeToTray: e.target.checked });
-                  bridge()?.setCloseToTray(e.target.checked);
-                }}
-              />
-              Close to system tray
-            </label>
-            <label className="mb-3 flex gap-3 text-sm">
-              <input
-                type="checkbox"
-                checked={data.settings.launchAtLogin}
-                onChange={(e) => {
-                  updateSettings({ launchAtLogin: e.target.checked });
-                  bridge()?.setLaunchAtLogin(e.target.checked);
-                }}
-              />
-              Start with Windows
-            </label>
-            <label className="flex items-start gap-3 text-sm">
-              <input
-                type="checkbox"
-                checked={data.settings.quickCaptureEnabled}
-                onChange={(e) => updateSettings({ quickCaptureEnabled: e.target.checked })}
-              />
-              <span>
-                Quick capture hotkey
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  Press Ctrl+Shift+W anywhere to jot down a link, task or note.
+          <>
+            <section className="border-t border-border pt-5">
+              <h2 className="mb-4 font-display text-lg font-semibold">Premium features</h2>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Pomodoro work interval (minutes)">
+                  <input
+                    className={inputCls}
+                    type="number"
+                    min="1"
+                    max="120"
+                    value={String(data.settings.premium.pomodoroWorkMinutes)}
+                    onChange={(e) =>
+                      updateSettings({
+                        premium: {
+                          ...data.settings.premium,
+                          pomodoroWorkMinutes: Math.max(1, Math.min(120, Number(e.target.value) || 1)),
+                        },
+                      })
+                    }
+                  />
+                </Field>
+                <Field label="Pomodoro break interval (minutes)">
+                  <input
+                    className={inputCls}
+                    type="number"
+                    min="1"
+                    max="60"
+                    value={String(data.settings.premium.pomodoroBreakMinutes)}
+                    onChange={(e) =>
+                      updateSettings({
+                        premium: {
+                          ...data.settings.premium,
+                          pomodoroBreakMinutes: Math.max(1, Math.min(60, Number(e.target.value) || 1)),
+                        },
+                      })
+                    }
+                  />
+                </Field>
+              </div>
+              <label className="mt-4 flex items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={data.settings.premium.showUpNext}
+                  onChange={(e) =>
+                    updateSettings({
+                      premium: { ...data.settings.premium, showUpNext: e.target.checked },
+                    })
+                  }
+                />
+                <span>
+                  Show "up next" task suggestion on dashboard
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    Suggests the most urgent open task when you open Waymark.
+                  </span>
                 </span>
-              </span>
-            </label>
-          </section>
+              </label>
+              <label className="mt-3 flex items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={data.settings.premium.pomodoroSound}
+                  onChange={(e) =>
+                    updateSettings({
+                      premium: { ...data.settings.premium, pomodoroSound: e.target.checked },
+                    })
+                  }
+                />
+                <span>
+                  Play sound when a focus session ends
+                </span>
+              </label>
+              <label className="mt-3 flex items-start gap-3 text-sm">
+                <span className="shrink-0 text-xs font-medium text-muted-foreground">Default journal mood</span>
+                <Select
+                  value={data.settings.premium.defaultJournalMood}
+                  options={[
+                    { value: "great", label: "Great 😄" },
+                    { value: "good", label: "Good 🙂" },
+                    { value: "okay", label: "Okay 😐" },
+                    { value: "rough", label: "Rough 😞" },
+                    { value: "bad", label: "Bad 😔" },
+                  ]}
+                  onChange={(v) =>
+                    updateSettings({
+                      premium: { ...data.settings.premium, defaultJournalMood: v },
+                    })
+                  }
+                />
+              </label>
+            </section>
+            <section className="border-t border-border pt-5">
+              <h2 className="mb-4 font-display text-lg font-semibold">Desktop</h2>
+              <label className="mb-3 flex gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={data.settings.closeToTray}
+                  onChange={(e) => {
+                    updateSettings({ closeToTray: e.target.checked });
+                    bridge()?.setCloseToTray(e.target.checked);
+                  }}
+                />
+                Close to system tray
+              </label>
+              <label className="mb-3 flex gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={data.settings.launchAtLogin}
+                  onChange={(e) => {
+                    updateSettings({ launchAtLogin: e.target.checked });
+                    bridge()?.setLaunchAtLogin(e.target.checked);
+                  }}
+                />
+                Start with Windows
+              </label>
+              <label className="flex items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={data.settings.quickCaptureEnabled}
+                  onChange={(e) => updateSettings({ quickCaptureEnabled: e.target.checked })}
+                />
+                <span>
+                  Quick capture hotkey
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    Press Ctrl+Shift+W anywhere to jot down a link, task or note.
+                  </span>
+                </span>
+              </label>
+            </section>
+          </>
         )}
 
         {/* Quick Capture NLP + Clipboard Monitor */}

@@ -1,4 +1,6 @@
 import { coerceUrl } from "./url";
+import type { LinkItem } from "./types";
+import { nowIso } from "./id";
 
 export interface ImportedBookmark {
   url: string;
@@ -66,4 +68,54 @@ export function decodeEntities(s: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
+}
+
+/** Convert imported bookmarks into Waymark link items. */
+export function bookmarksToLinks(bookmarks: ImportedBookmark[]): LinkItem[] {
+  const now = nowIso();
+  return bookmarks.map((b) => ({
+    id: `bm-${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`,
+    url: b.url,
+    title: b.title || b.url,
+    description: b.folder.length ? `Folder: ${b.folder.join(" > ")}` : "",
+    tags: b.folder.filter(Boolean),
+    status: "inbox",
+    favorite: false,
+    toolIds: [],
+    visits: 0,
+    lastVisitedAt: null,
+    createdAt: b.addDate ?? now,
+    updatedAt: now,
+    archivedAt: null,
+  }));
+}
+
+/** Export Waymark links as Netscape Bookmarks HTML (importable by Chrome, Edge, Firefox). */
+export function exportBookmarksHtml(links: LinkItem[]): string {
+  const active = links.filter((l) => !l.archivedAt);
+  const now = new Date().toISOString();
+  const addDate = Math.floor(new Date(now).getTime() / 1000);
+
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  const lines: string[] = [];
+  lines.push("<!DOCTYPE NETSCAPE-Bookmark-file-1>");
+  lines.push('<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">');
+  lines.push("<TITLE>Waymark Bookmarks</TITLE>");
+  lines.push("<H1>Bookmarks</H1>");
+  lines.push("<DL><p>");
+
+  for (const l of active) {
+    const tags = l.tags.length ? ` [${l.tags.join(", ")}]` : "";
+    lines.push(
+      `    <DT><A HREF="${esc(l.url)}" ADD_DATE="${addDate}" LAST_MODIFIED="${addDate}">${esc(l.title)}${esc(tags)}</A>`,
+    );
+    if (l.description) {
+      lines.push(`    <DD>${esc(l.description)}`);
+    }
+  }
+
+  lines.push("</DL><p>");
+  return lines.join("\n");
 }

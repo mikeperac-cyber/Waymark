@@ -19,14 +19,20 @@ import { pageHead } from "@/lib/page-head";
 
 const ToolsPage = lazy(() => import("@/routes/tools").then((m) => ({ default: m.ToolsPage })));
 const ToolPage = lazy(() => import("@/routes/tools.$toolId").then((m) => ({ default: m.ToolPage })));
+const ToolsComparePage = lazy(() =>
+  import("@/routes/tools.compare").then((m) => ({ default: m.ToolsComparePage })),
+);
 const TasksPage = lazy(() => import("@/routes/tasks").then((m) => ({ default: m.TasksPage })));
 const NotesPage = lazy(() => import("@/routes/notes").then((m) => ({ default: m.NotesPage })));
 const DocsPage = lazy(() => import("@/routes/docs").then((m) => ({ default: m.DocsPage })));
+const JournalPage = lazy(() => import("@/routes/journal").then((m) => ({ default: m.JournalPage })));
 const RemindersPage = lazy(() =>
   import("@/routes/reminders").then((m) => ({ default: m.RemindersPage })),
 );
 const MatchPage = lazy(() => import("@/routes/match").then((m) => ({ default: m.MatchPage })));
 const BoardPage = lazy(() => import("@/routes/board").then((m) => ({ default: m.BoardPage })));
+const FocusPage = lazy(() => import("@/routes/focus").then((m) => ({ default: m.FocusPage })));
+const ReviewPage = lazy(() => import("@/routes/review").then((m) => ({ default: m.ReviewPage })));
 const TagsPage = lazy(() => import("@/routes/tags").then((m) => ({ default: m.TagsPage })));
 const ArchivePage = lazy(() => import("@/routes/archive").then((m) => ({ default: m.ArchivePage })));
 const SettingsPage = lazy(() =>
@@ -81,20 +87,6 @@ export const routeTree = root.addChildren([
     component: SearchPage,
     head: () => pageHead("Search", "Search across all of your Waymark data."),
   }),
-  toolsLayout.addChildren([
-    createRoute({
-      getParentRoute: () => toolsLayout,
-      path: "/",
-      component: ToolsPage,
-      head: () => pageHead("Tools", "Evaluate, adopt and manage your personal toolkit."),
-    }),
-    createRoute({
-      getParentRoute: () => toolsLayout,
-      path: "$toolId",
-      component: ToolPage,
-      head: () => pageHead("Tool planner", "Your personal Waymark workspace."),
-    }),
-  ]),
   createRoute({
     getParentRoute: () => root,
     path: "tasks",
@@ -167,6 +159,44 @@ export const routeTree = root.addChildren([
     component: SettingsPage,
     head: () => pageHead("Settings", "Your personal Waymark workspace."),
   }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "focus",
+    component: FocusPage,
+    head: () => pageHead("Focus Mode", "Pomodoro timer for deep work."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "journal",
+    component: JournalPage,
+    head: () => pageHead("Daily Journal", "One entry per day — mood, thoughts, tags."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "review",
+    component: ReviewPage,
+    head: () => pageHead("Weekly Review", "Workspace insights and progress at a glance."),
+  }),
+  toolsLayout.addChildren([
+    createRoute({
+      getParentRoute: () => toolsLayout,
+      path: "/",
+      component: ToolsPage,
+      head: () => pageHead("Tools", "Evaluate, adopt and manage your personal toolkit."),
+    }),
+    createRoute({
+      getParentRoute: () => toolsLayout,
+      path: "$toolId",
+      component: ToolPage,
+      head: () => pageHead("Tool planner", "Your personal Waymark workspace."),
+    }),
+    createRoute({
+      getParentRoute: () => toolsLayout,
+      path: "compare",
+      component: ToolsComparePage,
+      head: () => pageHead("Tool Comparison", "Side-by-side scoring to pick the right tool."),
+    }),
+  ]),
 ]);
 
 export const router = createRouter({

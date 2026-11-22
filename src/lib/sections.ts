@@ -10,7 +10,7 @@
  * the sidebar by colour instead of by text.
  */
 
-export type SectionId = "overview" | "capture" | "plan" | "write" | "curate" | "system";
+export type SectionId = "overview" | "capture" | "plan" | "write" | "curate" | "system" | "focus" | "review";
 
 export type SectionRoute = {
   /** Router path, e.g. "/tasks". */
@@ -84,6 +84,7 @@ export const SECTIONS: Section[] = [
     routes: [
       { to: "/notes", label: "Notes", keywords: "scratch quick jots markdown" },
       { to: "/docs", label: "Documents", keywords: "long form pages writing drafts" },
+      { to: "/journal", label: "Daily Journal", keywords: "diary daily entry mood journaling" },
     ],
   },
   {
@@ -109,6 +110,28 @@ export const SECTIONS: Section[] = [
       { to: "/match", label: "Match & Merge", keywords: "duplicates dedupe similar" },
       { to: "/archive", label: "Archive", keywords: "trash old inactive hidden" },
       { to: "/settings", label: "Settings", keywords: "preferences theme accent backup sync" },
+    ],
+  },
+  {
+    id: "focus",
+    label: "Focus",
+    hint: "Deep work and timeboxing",
+    hue: "var(--section-plan)",
+    railHue: "var(--section-plan-railed)",
+    purpose: "Pomodoro timer, task timeboxing, and distraction-free work sessions.",
+    routes: [
+      { to: "/focus", label: "Focus Mode", keywords: "pomodoro timer deep work timebox" },
+    ],
+  },
+  {
+    id: "review",
+    label: "Review",
+    hint: "Insights and weekly review",
+    hue: "var(--section-write)",
+    railHue: "var(--section-write-railed)",
+    purpose: "Weekly review, analytics, and progress insights across your workspace.",
+    routes: [
+      { to: "/review", label: "Weekly Review", keywords: "analytics stats review insights progress" },
     ],
   },
 ];

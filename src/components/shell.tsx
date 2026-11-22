@@ -15,6 +15,11 @@ import {
   Settings as SettingsIcon,
   Search,
   Plus,
+  Clock,
+  Timer,
+  Calendar,
+  BarChart3,
+  Globe,
   Undo2,
   Minus,
   Square,
@@ -29,6 +34,13 @@ import {
   Grid3x3,
   Bookmark,
   GitBranch,
+  Sidebar as SidebarIcon,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
+  Info,
+  Keyboard,
+  RotateCcw,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { SECTIONS } from "@/lib/sections";
@@ -40,7 +52,7 @@ import { today, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { LinkDialog, ToolDialog, TaskDialog, NoteDialog, ReminderDialog, DocDialog } from "./dialogs";
 import { QuickCaptureOverlay } from "./quick-capture-overlay";
-import { btnPrimary, btnSecondary, useDebounced } from "./common";
+import { btnPrimary, btnSecondary, useDebounced, Modal } from "./common";
 import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
 import { useAutoBackup } from "@/hooks/use-auto-backup";
 import { useClipboardMonitor } from "@/hooks/use-clipboard-monitor";
@@ -54,6 +66,8 @@ type DialogKind = "link" | "tool" | "task" | "note" | "reminder" | "doc";
 function TitleBar() {
   const [maximized, setMaximized] = useState(false);
   const closeToTray = useStore((s) => s.data.settings.closeToTray);
+  const sidebarMode = useStore((s) => s.data.settings.sidebarMode);
+  const toggleSidebarMode = useStore((s) => s.toggleSidebarMode);
   const b = bridge();
 
   useEffect(() => {
@@ -63,42 +77,63 @@ function TitleBar() {
   }, [b]);
 
   if (!b) return null;
+
+  const sidebarLabels = {
+    expanded: "Collapse sidebar",
+    collapsed: "Expand sidebar",
+    hidden: "Show sidebar",
+  };
+  const sidebarIcons = {
+    expanded: <SidebarIcon className="h-4 w-4" />,
+    collapsed: <ChevronRight className="h-4 w-4" />,
+    hidden: <ChevronLeft className="h-4 w-4" />,
+  };
+
   return (
     <div className="flex h-10 shrink-0 select-none items-center justify-between border-b border-sidebar-border bg-sidebar pl-3 text-sidebar-foreground">
       <div className="app-drag flex h-full items-center gap-2 text-xs font-semibold tracking-wide">
         <img src={logo} alt="" className="h-4 w-4 rounded-sm" />
         Waymark
       </div>
-      {/* Keep controls outside the drag region and wrap bridge calls so React's
-          click event is not sent through contextBridge as an argument. */}
+      {/* Spacer pushes window controls to the right edge; app-drag lets the
+          whole bar move the window. */}
       <div className="app-drag h-full flex-1" />
-      <div className="app-no-drag flex h-full items-stretch" role="toolbar" aria-label="Window controls">
+      <div className="app-no-drag flex h-full items-stretch gap-1" role="toolbar" aria-label="Window controls">
+        <button
+          type="button"
+          onClick={() => toggleSidebarMode()}
+          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          title={sidebarLabels[sidebarMode]}
+          aria-label={sidebarLabels[sidebarMode]}
+        >
+          {sidebarIcons[sidebarMode]}
+        </button>
         <button
           type="button"
           onClick={() => b.minimize()}
-          className="app-no-drag h-full w-12 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
           title="Minimize"
           aria-label="Minimize Waymark"
         >
-          <Minus className="h-3.5 w-3.5" />
+          <Minus className="h-4 w-4" />
         </button>
         <button
           type="button"
           onClick={() => b.maximizeToggle()}
-          className="app-no-drag h-full w-12 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
           title={maximized ? "Restore" : "Maximize"}
           aria-label={maximized ? "Restore Waymark" : "Maximize Waymark"}
         >
-          {maximized ? <Copy className="h-3 w-3" /> : <Square className="h-3 w-3" />}
+          {maximized ? <Copy className="h-4 w-4" /> : <Square className="h-4 w-4" />}
         </button>
         <button
           type="button"
           onClick={() => b.close()}
-          className="app-no-drag h-full w-12 text-sidebar-muted transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-destructive"
+          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-destructive"
           title={closeToTray ? "Hide Waymark to the system tray" : "Close Waymark"}
           aria-label={closeToTray ? "Hide Waymark to the system tray" : "Close Waymark"}
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
     </div>
@@ -124,6 +159,9 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/match": <GitMerge className="h-4 w-4" />,
   "/archive": <Archive className="h-4 w-4" />,
   "/settings": <SettingsIcon className="h-4 w-4" />,
+  "/focus": <Timer className="h-4 w-4" />,
+  "/journal": <Calendar className="h-4 w-4" />,
+  "/review": <BarChart3 className="h-4 w-4" />,
 };
 
 function NavItem({
@@ -132,12 +170,14 @@ function NavItem({
   hue,
   label,
   count,
+  collapsed,
 }: {
   to: string;
   exact?: boolean | undefined;
   hue: string;
   label: string;
   count?: number | undefined;
+  collapsed?: boolean;
 }) {
   // Derive the active state from the router rather than Link's activeProps.
   // activeProps only merges a className in this TanStack version: passing a
@@ -152,13 +192,17 @@ function NavItem({
     <Link
       to={to}
       style={{ "--nav-hue": hue } as CSSProperties}
-      className="nav-item"
+      className={cn("nav-item", collapsed ? "justify-center" : "")}
       data-active={active ? "true" : undefined}
       aria-current={active ? "page" : undefined}
     >
       <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[to]}</span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
+      {!collapsed && (
+        <>
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
+        </>
+      )}
     </Link>
   );
 }
@@ -166,9 +210,11 @@ function NavItem({
 function Sidebar({
   onSearch,
   onQuickAdd,
+  sidebarMode,
 }: {
   onSearch: () => void;
   onQuickAdd: (k: DialogKind) => void;
+  sidebarMode: "expanded" | "collapsed" | "hidden";
 }) {
   const data = useStore((s) => s.data);
   const [addOpen, setAddOpen] = useState(false);
@@ -198,6 +244,7 @@ function Sidebar({
     let reminders = 0;
     let notes = 0;
     let docs = 0;
+    let activeFocus = 0;
 
     for (const l of data.links) {
       if (l.archivedAt) archived++;
@@ -223,6 +270,9 @@ function Sidebar({
       if (d.archivedAt) archived++;
       else docs++;
     }
+    for (const f of data.focusSessions) {
+      if (!f.completedAt) activeFocus++;
+    }
 
     return {
       "/links": links,
@@ -237,8 +287,9 @@ function Sidebar({
       "/tags": tagCount,
       "/match": dupCount,
       "/archive": archived,
+      "/focus": activeFocus,
     };
-  }, [data, tagCount, dupCount]);
+  }, [data, tagCount, dupCount, data.focusSessions]);
 
   const quickAdd: { kind: DialogKind; label: string; icon: ReactNode }[] = [
     { kind: "link", label: "New link", icon: <Link2 className="h-4 w-4" /> },
@@ -249,19 +300,28 @@ function Sidebar({
     { kind: "doc", label: "New document", icon: <FileText className="h-4 w-4" /> },
   ];
 
+  const collapsed = sidebarMode === "collapsed";
+  const widthCls = collapsed ? "w-16" : "w-60";
+
+  if (sidebarMode === "hidden") return null;
+
   return (
-    <aside className="flex w-60 shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground">
+    <aside className={cn("flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground", widthCls)}>
       <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
         <img src={logo} alt="Waymark" className="h-7 w-7 rounded-md" />
-        <div className="min-w-0">
-          <p className="font-display text-sm font-bold leading-tight">Waymark</p>
-          <p className="tabular truncate text-[10px] text-sidebar-muted">{formatDate(today())}</p>
-        </div>
+        {!collapsed && (
+          <div className="min-w-0">
+            <p className="font-display text-sm font-bold leading-tight">Waymark</p>
+            <p className="tabular truncate text-[10px] text-sidebar-muted">{formatDate(today())}</p>
+          </div>
+        )}
       </div>
 
-      {/* One control row: the primary action plus search, at different weights
-          so neither competes. The old layout stacked two full-width rows. */}
-      <div className="relative flex items-stretch gap-1.5 px-3 pb-3">
+      {!collapsed && (
+        <>
+          {/* One control row: the primary action plus search, at different weights
+              so neither competes. The old layout stacked two full-width rows. */}
+          <div className="relative flex items-stretch gap-1.5 px-3 pb-3">
         <button
           onClick={() => setAddOpen((v) => !v)}
           aria-expanded={addOpen}
@@ -299,14 +359,18 @@ function Sidebar({
           </>
         )}
       </div>
+        </>
+      )}
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         {SECTIONS.map((section) => (
           <div key={section.id} className="mb-3 last:mb-0">
-            <div className="nav-section" style={{ "--nav-hue": section.railHue } as CSSProperties}>
-              <span className="nav-section-dot" />
-              {section.label}
-            </div>
+            {!collapsed && (
+              <div className="nav-section" style={{ "--nav-hue": section.railHue } as CSSProperties}>
+                <span className="nav-section-dot" />
+                {section.label}
+              </div>
+            )}
             <div className="space-y-px">
               {section.routes.map((route) => (
                 <NavItem
@@ -316,6 +380,7 @@ function Sidebar({
                   hue={section.railHue}
                   label={route.label}
                   count={counts[route.to]}
+                  collapsed={collapsed}
                 />
               ))}
             </div>
@@ -323,24 +388,26 @@ function Sidebar({
         ))}
       </nav>
 
-      <div className="border-t border-sidebar-border p-3">
-        <button
-          onClick={() => {
-            if (useStore.getState().canUndo()) {
-              useStore.getState().undo();
-              toast("Undone");
-            }
-          }}
-          className="nav-item w-full"
-          style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}
-        >
-          <span className="nav-icon flex shrink-0 items-center">
-            <Undo2 className="h-4 w-4" />
-          </span>
-          <span className="flex-1 text-left">Undo</span>
-          <span className="sidebar-kbd">Ctrl Z</span>
-        </button>
-      </div>
+      {!collapsed && (
+        <div className="border-t border-sidebar-border p-3">
+          <button
+            onClick={() => {
+              if (useStore.getState().canUndo()) {
+                useStore.getState().undo();
+                toast("Undone");
+              }
+            }}
+            className="nav-item w-full"
+            style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}
+          >
+            <span className="nav-icon flex shrink-0 items-center">
+              <Undo2 className="h-4 w-4" />
+            </span>
+            <span className="flex-1 text-left">Undo</span>
+            <span className="sidebar-kbd">Ctrl Z</span>
+          </button>
+        </div>
+      )}
     </aside>
   );
 }
@@ -351,10 +418,14 @@ function Palette({
   open,
   onOpenChange,
   openDialog,
+  onAbout,
+  onShortcuts,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   openDialog: (k: DialogKind) => void;
+  onAbout: () => void;
+  onShortcuts: () => void;
 }) {
   const navigate = useNavigate();
   const data = useStore((s) => s.data);
@@ -480,6 +551,20 @@ function Palette({
                 className={itemCls}
               >
                 <Download className="h-4 w-4 text-muted-foreground" /> Export backup
+              </Command.Item>
+              <Command.Item
+                value="about waymark version info"
+                onSelect={() => act(() => onAbout())}
+                className={itemCls}
+              >
+                <Info className="h-4 w-4 text-muted-foreground" /> About Waymark
+              </Command.Item>
+              <Command.Item
+                value="keyboard shortcuts hotkeys"
+                onSelect={() => act(() => onShortcuts())}
+                className={itemCls}
+              >
+                <Keyboard className="h-4 w-4 text-muted-foreground" /> Keyboard shortcuts
               </Command.Item>
             </Command.Group>
 
@@ -675,6 +760,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // Wide surfaces get room to breathe; reading surfaces keep a sane measure.
   // One global max-width made the board cramped and the tags page adrift.
@@ -716,6 +803,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [quickCaptureEnabled]);
 
   // Apply the colour theme (light / dark / follow OS) + accent colour
+  const sidebarMode = useStore((s) => s.data.settings.sidebarMode);
+  const toggleSidebarMode = useStore((s) => s.toggleSidebarMode);
   const theme = useStore((s) => s.data.settings.theme);
   const accent = useStore((s) => s.data.settings.accent);
   useEffect(() => {
@@ -764,6 +853,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           toast("Undone");
         }
       }
+      if (mod && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleSidebarMode();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -797,11 +890,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex h-screen flex-col bg-background">
       {isElectron() && <TitleBar />}
       <div className="flex min-h-0 flex-1">
-        <Sidebar onSearch={() => setPaletteOpen(true)} onQuickAdd={setDialog} />
-        <main ref={mainRef} className="min-w-0 flex-1 overflow-y-auto">
+        <Sidebar
+          onSearch={() => setPaletteOpen(true)}
+          onQuickAdd={setDialog}
+          sidebarMode={sidebarMode}
+        />
+        <main
+          ref={mainRef}
+          className={cn(
+            "min-w-0 flex-1 overflow-y-auto",
+            sidebarMode === "hidden" && "pl-0",
+            sidebarMode === "collapsed" && "pl-4",
+          )}
+        >
           <div
             className={cn(
               "mx-auto px-6 py-6",
+              sidebarMode === "hidden" && "px-4",
               widePage ? "max-w-[110rem]" : "max-w-6xl",
             )}
           >
@@ -810,7 +915,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      <Palette open={paletteOpen} onOpenChange={setPaletteOpen} openDialog={setDialog} />
+      <Palette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        openDialog={setDialog}
+        onAbout={() => setAboutOpen(true)}
+        onShortcuts={() => setShortcutsOpen(true)}
+      />
 
       <QuickCaptureOverlay />
 
@@ -822,6 +933,83 @@ export function AppShell({ children }: { children: ReactNode }) {
       <NoteDialog open={dialog === "note"} onOpenChange={closeDialog} />
       <ReminderDialog open={dialog === "reminder"} onOpenChange={closeDialog} />
       <DocDialog open={dialog === "doc"} onOpenChange={closeDialog} />
+
+      <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
+  );
+}
+
+/* ---------- About dialog ---------- */
+
+function AboutDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="About Waymark">
+      <div className="space-y-4">
+        <div className="flex items-center gap-3">
+          <img src={logo} alt="" className="h-10 w-10 rounded-xl" />
+          <div>
+            <p className="font-display text-lg font-semibold">Waymark</p>
+            <p className="text-xs text-muted-foreground">Personal offline workspace</p>
+            <p className="text-xs text-muted-foreground">Version 1.0.0 · Built {new Date().toLocaleDateString()}</p>
+          </div>
+        </div>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          Waymark keeps your links, tools, tasks, notes, reminders and documents on this machine.
+          Nothing is sent to any server. Use Ctrl+B to collapse or hide the sidebar, Ctrl+K to open
+          the command palette, and Ctrl+Shift+W for quick capture (desktop only).
+        </p>
+        <div className="mt-4 flex justify-end">
+          <button className={btnPrimary} onClick={() => onOpenChange(false)}>
+            Close
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ---------- Keyboard shortcuts dialog ---------- */
+
+function ShortcutsDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const shortcuts = [
+    { key: "Ctrl K", label: "Command palette" },
+    { key: "Ctrl B", label: "Toggle sidebar (expanded / collapsed / hidden)" },
+    { key: "Ctrl Shift W", label: "Quick capture overlay (desktop only)" },
+    { key: "Ctrl Z", label: "Undo (when not in a text field)" },
+    { key: "Escape", label: "Close dialogs and overlays" },
+  ];
+
+  return (
+    <Modal open={open} onOpenChange={onOpenChange} title="Keyboard shortcuts">
+      <div className="space-y-3">
+        {shortcuts.map((s) => (
+          <div key={s.key} className="row">
+            <span className="shrink-0 font-mono text-xs bg-secondary p-1 rounded">{s.key}</span>
+            <span className="flex-1 text-sm">{s.label}</span>
+          </div>
+        ))}
+        <p className="pt-2 text-xs text-muted-foreground">
+          All shortcuts work app-wide. Some are Electron-only when running as the desktop app.
+        </p>
+        <div className="mt-4 flex justify-end">
+          <button className={btnPrimary} onClick={() => onOpenChange(false)}>
+            Close
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

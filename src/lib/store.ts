@@ -16,8 +16,12 @@ import type {
   TaskStatus,
   SearchQuery,
   SearchResult,
+  FocusSession,
+  JournalEntry,
+  ToolComparison,
+  ID,
 } from "./types";
-import { COLLECTION, DEFAULT_SETTINGS } from "./types";
+import { COLLECTION, DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
 import { uid, nowIso } from "./id";
 import { addDays, today, compareDates } from "./dates";
 import { emptySearchQuery, runUnifiedSearch } from "./search";
@@ -43,6 +47,9 @@ export function emptyWorkspace(): WorkspaceData {
     notes: [],
     reminders: [],
     docs: [],
+    focusSessions: [],
+    journalEntries: [],
+    toolComparisons: [],
     settings: { ...DEFAULT_SETTINGS },
     dismissedMatches: [],
     onboarded: false,
@@ -77,6 +84,14 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
     ...data,
     tasks: data.tasks.map(normalizeTask),
     docs: (data.docs ?? []).map(normalizeDoc),
+    focusSessions: data.focusSessions ?? [],
+    journalEntries: data.journalEntries ?? [],
+    toolComparisons: data.toolComparisons ?? [],
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...data.settings,
+      premium: { ...DEFAULT_PREMIUM_SETTINGS, ...data.settings?.premium },
+    },
   };
 }
 
@@ -246,6 +261,30 @@ interface StoreState {
   setSearchQuery: (query: Partial<SearchQuery>) => void;
   runSearch: () => SearchResult[];
   clearSearch: () => void;
+
+  // Sidebar density
+  toggleSidebarMode: () => void;
+
+  // ---------- Premium: Focus / Pomodoro ----------
+  focusSession: FocusSession | null;
+  startFocusSession: (taskId: ID | null, title: string, plannedMinutes?: number) => void;
+  pauseFocusSession: () => void;
+  resumeFocusSession: () => void;
+  tickFocusSession: (seconds: number) => void;
+  completeFocusSession: () => void;
+  discardFocusSession: () => void;
+  focusSessions: FocusSession[];
+
+  // ---------- Premium: Journal ----------
+  journalEntryForDate: (date: string) => JournalEntry | undefined;
+  saveJournalEntry: (entry: Partial<JournalEntry> & { date: string }) => void;
+  journalEntries: JournalEntry[];
+
+  // ---------- Premium: Tool Comparison ----------
+  toolComparisons: ToolComparison[];
+  addToolComparison: (input: Partial<ToolComparison> & { toolA: ID; toolB: ID }) => void;
+  updateToolComparison: (id: string, patch: Partial<ToolComparison>) => void;
+  deleteToolComparison: (id: string) => void;
 }
 
 function stamp<T extends object>(
@@ -281,6 +320,14 @@ export const useStore = create<StoreState>((set, get) => {
     searchResults: [],
     searchActive: false,
     captureOpen: false,
+
+    // Premium: Focus
+    focusSession: null,
+    focusSessions: [],
+    // Premium: Journal
+    journalEntries: [],
+    // Premium: Tool Comparison
+    toolComparisons: [],
 
     setCaptureOpen: (open) => set({ captureOpen: open }),
 
@@ -879,6 +926,165 @@ export const useStore = create<StoreState>((set, get) => {
       const results = runUnifiedSearch(searchQuery, data);
       set({ searchResults: results, searchActive: true });
       return results;
+    },
+
+    toggleSidebarMode: () =>
+      commit((d) => {
+        const next =
+          d.settings.sidebarMode === "expanded"
+            ? "collapsed"
+            : d.settings.sidebarMode === "collapsed"
+              ? "hidden"
+              : "expanded";
+        return { ...d, settings: { ...d.settings, sidebarMode: next } };
+      }, false),
+
+    /* ---------- Premium: Focus / Pomodoro ---------- */
+
+    startFocusSession: (taskId, title, plannedMinutes = 25) => {
+      const { focusSession, data } = get();
+      if (focusSession?.status === "running") return;
+      const session: FocusSession = {
+        id: `focus-${Date.now()}`,
+        taskId,
+        title,
+        plannedMinutes,
+        elapsedSeconds: 0,
+        status: "running",
+        breaks: 0,
+        startedAt: new Date().toISOString(),
+        completedAt: null,
+      };
+      set({ focusSession: session });
+    },
+
+    pauseFocusSession: () =>
+      set((s) => ({
+        focusSession: s.focusSession
+          ? { ...s.focusSession, status: "paused" }
+          : null,
+      })),
+
+    resumeFocusSession: () =>
+      set((s) => ({
+        focusSession: s.focusSession
+          ? { ...s.focusSession, status: "running" }
+          : null,
+      })),
+
+    tickFocusSession: (seconds) =>
+      set((s) => {
+        if (!s.focusSession || s.focusSession.status !== "running") return s;
+        const next = { ...s.focusSession, elapsedSeconds: s.focusSession.elapsedSeconds + seconds };
+        return { focusSession: next };
+      }),
+
+    completeFocusSession: () => {
+      const { focusSession, data } = get();
+      if (!focusSession) return;
+      const completed: FocusSession = {
+        ...focusSession,
+        status: "complete",
+        completedAt: new Date().toISOString(),
+      };
+      // Link session to task if applicable
+      const nextTasks = focusSession.taskId
+        ? data.tasks.map((t) =>
+            t.id === focusSession.taskId
+              ? { ...t, updatedAt: new Date().toISOString() }
+              : t,
+          )
+        : data.tasks;
+      const next: WorkspaceData = {
+        ...data,
+        tasks: nextTasks,
+        focusSessions: [completed, ...data.focusSessions].slice(0, 500),
+      };
+      set({ data: next, focusSession: null });
+      persist(next);
+    },
+
+    discardFocusSession: () => set({ focusSession: null }),
+
+    /* ---------- Premium: Journal ---------- */
+
+    journalEntryForDate: (date) => {
+      const { journalEntries } = get();
+      return journalEntries.find((e) => e.date === date);
+    },
+
+    saveJournalEntry: (entry) => {
+      const { data } = get();
+      const now = new Date().toISOString();
+      const existing = data.journalEntries.find((e) => e.date === entry.date);
+      const nextEntry: JournalEntry = existing
+        ? { ...existing, ...entry, updatedAt: now }
+        : {
+            id: `journal-${Date.now()}`,
+            date: entry.date,
+            title: entry.title || "",
+            body: entry.body || "",
+            mood: entry.mood ?? "okay",
+            tags: entry.tags ?? [],
+            createdAt: now,
+            updatedAt: now,
+          };
+      const next: WorkspaceData = {
+        ...data,
+        journalEntries: existing
+          ? data.journalEntries.map((e) => (e.date === entry.date ? nextEntry : e))
+          : [nextEntry, ...data.journalEntries],
+      };
+      set({ data: next, journalEntries: next.journalEntries });
+      persist(next);
+    },
+
+    /* ---------- Premium: Tool Comparison ---------- */
+
+    addToolComparison: (input) => {
+      const { data } = get();
+      const now = new Date().toISOString();
+      const comparison: ToolComparison = {
+        id: `compare-${Date.now()}`,
+        name: input.name || `Comparison ${new Date().toLocaleDateString()}`,
+        toolA: input.toolA,
+        toolB: input.toolB,
+        criteria: input.criteria ?? [],
+        scores: input.scores ?? {},
+        notes: input.notes ?? "",
+        winner: input.winner ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next: WorkspaceData = {
+        ...data,
+        toolComparisons: [comparison, ...data.toolComparisons].slice(0, 500),
+      };
+      set({ data: next, toolComparisons: next.toolComparisons });
+      persist(next);
+      return comparison;
+    },
+
+    updateToolComparison: (id, patch) => {
+      const { data } = get();
+      const next: WorkspaceData = {
+        ...data,
+        toolComparisons: data.toolComparisons.map((c) =>
+          c.id === id ? { ...c, ...patch, updatedAt: new Date().toISOString() } : c,
+        ),
+      };
+      set({ data: next, toolComparisons: next.toolComparisons });
+      persist(next);
+    },
+
+    deleteToolComparison: (id) => {
+      const { data } = get();
+      const next: WorkspaceData = {
+        ...data,
+        toolComparisons: data.toolComparisons.filter((c) => c.id !== id),
+      };
+      set({ data: next, toolComparisons: next.toolComparisons });
+      persist(next);
     },
   };
 });

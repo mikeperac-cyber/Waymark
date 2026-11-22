@@ -310,13 +310,13 @@
   --chart-4: oklch(0.7 0.15 72);
   --chart-5: oklch(0.58 0.09 300);
 
-  --sidebar: oklch(0.205 0.028 262);
+  --sidebar: oklch(0.185 0.026 262);
   --sidebar-foreground: oklch(0.9 0.012 84);
   --sidebar-primary: var(--primary-solid);
   --sidebar-primary-foreground: oklch(0.99 0.006 84);
-  --sidebar-accent: oklch(0.27 0.032 262);
+  --sidebar-accent: oklch(0.26 0.03 262);
   --sidebar-accent-foreground: oklch(0.98 0.006 84);
-  --sidebar-border: oklch(0.3 0.03 262);
+  --sidebar-border: oklch(0.28 0.028 262);
   --sidebar-ring: oklch(0.63 0.19 36 / 60%);
   --sidebar-muted: oklch(0.66 0.025 262);
 
@@ -495,6 +495,14 @@
       background-color 140ms ease,
       color 140ms ease;
   }
+  .nav-item.justify-center {
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.375rem 0.5rem;
+  }
+  .nav-item.justify-center .nav-icon {
+    margin-inline: auto;
+  }
   .nav-item:hover {
     background: var(--sidebar-accent);
     color: var(--sidebar-accent-foreground);
@@ -515,6 +523,31 @@
   .nav-item:focus-visible {
     outline: 2px solid var(--sidebar-ring);
     outline-offset: -2px;
+  }
+
+  /* ---------- Collapsed sidebar (icons only) ---------- */
+  aside[class*="w-16"] .nav-item {
+    gap: 0.5rem;
+    padding: 0.5rem 0.625rem;
+    font-size: 0;
+  }
+  aside[class*="w-16"] .nav-item.justify-center {
+    padding: 0.5rem;
+  }
+  aside[class*="w-16"] .nav-item[data-active="true"] {
+    background: color-mix(in oklab, var(--nav-hue) 20%, var(--sidebar));
+  }
+  aside[class*="w-16"] .nav-section,
+  aside[class*="w-16"] .nav-count,
+  aside[class*="w-16"] .sidebar-kbd {
+    display: none;
+  }
+  aside[class*="w-16"] .nav-item .nav-icon {
+    opacity: 1;
+    font-size: 1rem;
+  }
+  aside[class*="w-16"] .nav-item:hover .nav-icon {
+    opacity: 1;
   }
   .nav-icon {
     color: var(--nav-hue);
@@ -644,6 +677,54 @@
   ::selection {
     background: color-mix(in oklch, var(--signal) 26%, transparent);
   }
+}
+
+/* ---------- Premium feature surfaces ---------- */
+
+.focus-ring {
+  position: relative;
+}
+.focus-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-xl);
+  padding: 2px;
+  background: linear-gradient(
+    to right bottom,
+    var(--section-plan),
+    var(--signal)
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: destination-out;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.journal-mood-pill {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.comparison-table td input[type="number"] {
+  appearance: textfield;
+}
+.comparison-table td input[type="number"]::-webkit-inner-spin-button,
+.comparison-table td input[type="number"]::-webkit-outer-spin-button {
+  display: none;
+}
+
+.streak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--card);
+  font-size: 0.875rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

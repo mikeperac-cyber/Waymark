@@ -230,6 +230,10 @@ export interface Settings {
   nlpQuickCapture: boolean;
   /** Multi-device sync: enable manual sync panel */
   syncEnabled: boolean;
+  /** Sidebar density: expanded (full labels), collapsed (icons only), hidden. */
+  sidebarMode: "expanded" | "collapsed" | "hidden";
+  /** Premium feature configuration */
+  premium: PremiumSettings;
 }
 
 export interface WorkspaceData {
@@ -240,6 +244,9 @@ export interface WorkspaceData {
   notes: Note[];
   reminders: Reminder[];
   docs: Doc[];
+  focusSessions: FocusSession[];
+  journalEntries: JournalEntry[];
+  toolComparisons: ToolComparison[];
   settings: Settings;
   dismissedMatches: string[];
   onboarded: boolean;
@@ -255,6 +262,16 @@ export const COLLECTION: Record<
   note: "notes",
   reminder: "reminders",
   doc: "docs",
+};
+
+export const DEFAULT_PREMIUM_SETTINGS: PremiumSettings = {
+  pomodoroWorkMinutes: 25,
+  pomodoroBreakMinutes: 5,
+  pomodoroLongBreakMinutes: 15,
+  pomodoroSessionsBeforeLongBreak: 4,
+  pomodoroSound: true,
+  showUpNext: true,
+  defaultJournalMood: "okay",
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -273,6 +290,8 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardMonitor: false,
   nlpQuickCapture: true,
   syncEnabled: false,
+  sidebarMode: "expanded",
+  premium: DEFAULT_PREMIUM_SETTINGS,
 };
 
 export const LINK_STATUSES: { value: LinkStatus; label: string; hint: string }[] = [
@@ -339,3 +358,68 @@ const PRIORITY_RANK_MAP: Record<Priority, number> = {
 export function priorityRank(p: Priority): number {
   return PRIORITY_RANK_MAP[p] ?? 0;
 }
+
+/* ---------- Premium feature types ---------- */
+
+export type FocusSessionStatus = "idle" | "running" | "paused" | "complete";
+
+export interface FocusSession {
+  id: ID;
+  taskId: ID | null;
+  title: string;
+  plannedMinutes: number;
+  elapsedSeconds: number;
+  status: FocusSessionStatus;
+  breaks: number;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export type JournalMood = "great" | "good" | "okay" | "rough" | "bad";
+
+export interface JournalEntry {
+  id: ID;
+  /** Local calendar date, yyyy-MM-dd — one entry per day */
+  date: string;
+  title: string;
+  body: string;
+  mood: JournalMood;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ToolComparison {
+  id: ID;
+  name: string;
+  /** The two tool ids being compared */
+  toolA: ID;
+  toolB: ID;
+  criteria: string[];
+  scores: Record<string, { a: number; b: number }>;
+  notes: string;
+  winner: "a" | "b" | "tie" | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ---------- Premium feature settings ---------- */
+
+export interface PremiumSettings {
+  /** Pomodoro work interval in minutes */
+  pomodoroWorkMinutes: number;
+  /** Pomodoro break interval in minutes */
+  pomodoroBreakMinutes: number;
+  /** Pomodoro long break interval in minutes */
+  pomodoroLongBreakMinutes: number;
+  /** Pomodoro sessions before long break */
+  pomodoroSessionsBeforeLongBreak: number;
+  /** Play a sound when a focus session ends */
+  pomodoroSound: boolean;
+  /** Show the up-next task suggestion on the dashboard */
+  showUpNext: boolean;
+  /** Default journal mood when opening today's entry */
+  defaultJournalMood: JournalMood;
+}
+
+
