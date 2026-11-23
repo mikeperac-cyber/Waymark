@@ -6,7 +6,8 @@ import { useStore, collectTags } from "@/lib/store";
 import { PageHeader, Button, EmptyState, inputCls, ConfirmDialog } from "@/components/common";
 
 export function TagsPage() {
-  const data = useStore((s) => s.data);
+    const data = useStore((s) => s.data);
+  const updateSettings = useStore((s) => s.updateSettings);
   const renameTag = useStore((s) => s.renameTag);
   const removeTag = useStore((s) => s.removeTag);
   const tags = useMemo(() => collectTags(data), [data]);
@@ -54,7 +55,18 @@ export function TagsPage() {
             const isEditing = editing === t.name;
             return (
               <div key={t.name} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 flex items-center gap-2">
+                  <input
+                    type="color"
+                    aria-label={`Color for ${t.name}`}
+                    value={data.settings.tagColors?.[t.name.toLowerCase()] ?? "#6366f1"}
+                    onChange={(e) =>
+                      updateSettings({
+                        tagColors: { ...(data.settings.tagColors ?? {}), [t.name.toLowerCase()]: e.target.value },
+                      })
+                    }
+                    className="h-6 w-6 cursor-pointer rounded border border-border bg-transparent"
+                  />
                   {isEditing ? (
                     <div className="flex items-center gap-2">
                       <input

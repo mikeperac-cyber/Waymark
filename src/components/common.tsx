@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes 
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useStore } from "@/lib/store";
 import type { LinkStatus, ToolStatus, Priority, TaskStatus } from "@/lib/types";
 import { LINK_STATUSES, TOOL_STATUSES, PRIORITIES, TASK_STATUSES } from "@/lib/types";
 
@@ -233,8 +234,16 @@ export function TaskStatusBadge({ status }: { status: TaskStatus }) {
 }
 
 export function Tag({ children }: { children: ReactNode }) {
+  const tagColors = useStore((s) => s.data.settings.tagColors ?? {});
+  const name = typeof children === "string" ? children : "";
+  const color = name ? tagColors[name.toLowerCase()] : undefined;
   return (
-    <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] text-accent-foreground">{children}</span>
+    <span
+      className="rounded-full bg-accent px-2 py-0.5 text-[11px] text-accent-foreground"
+      style={color ? { backgroundColor: color, color: "#fff" } : undefined}
+    >
+      {children}
+    </span>
   );
 }
 
