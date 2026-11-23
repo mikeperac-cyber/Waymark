@@ -50,7 +50,8 @@ export function emptyWorkspace(): WorkspaceData {
     docs: [],
     focusSessions: [],
     journalEntries: [],
-    toolComparisons: [],
+        toolComparisons: [],
+    habits: [],
     settings: { ...DEFAULT_SETTINGS },
     dismissedMatches: [],
     onboarded: false,
@@ -649,24 +650,68 @@ export const useStore = create<StoreState>((set, get) => {
           ...normalizeTask(s),
           parent: { type: "task", id },
         })),
-        dependencies: input.dependencies ?? [],
+                dependencies: input.dependencies ?? [],
         recurrence: input.recurrence ?? "none",
+        recurrenceGroupId: input.recurrenceGroupId ?? null,
+        timeSpentMinutes: input.timeSpentMinutes ?? 0,
       });
       commit((d) => ({ ...d, tasks: [task, ...d.tasks] }));
       return task;
     },
 
-    updateTask: (id, patch) =>
-      commit((d) => ({
-        ...d,
-        tasks: d.tasks.map((t) => {
+        updateTask: (id, patch) => {
+      const current = get().data.tasks.find((t) => t.id === id);
+      const willComplete = patch.status === "done" && current && current.status !== "done";
+      commit((d) => {
+        let tasks = d.tasks.map((t) => {
           if (t.id !== id) return t;
           const next = { ...t, ...patch, updatedAt: nowIso() };
           if (patch.status === "done" && t.status !== "done") next.completedAt = nowIso();
           if (patch.status && patch.status !== "done") next.completedAt = null;
+          // Accumulate focus time if provided
+          if (typeof patch.timeSpentMinutes === "number") {
+            next.timeSpentMinutes = (t.timeSpentMinutes ?? 0) + patch.timeSpentMinutes;
+          }
           return next;
-        }),
-      })),
+        });
+
+        // Recurring task regeneration
+        if (willComplete && current && current.recurrence && current.recurrence !== "none") {
+          const groupId = current.recurrenceGroupId ?? current.id;
+          const baseDate = current.dueDate ?? today();
+          let nextDate = baseDate;
+          const d0 = new Date(`${baseDate}T12:00:00`);
+          if (current.recurrence === "daily") {
+            d0.setDate(d0.getDate() + 1);
+            nextDate = localDate(d0);
+          } else if (current.recurrence === "weekdays") {
+            do { d0.setDate(d0.getDate() + 1); } while (d0.getDay() === 0 || d0.getDay() === 6);
+            nextDate = localDate(d0);
+          } else if (current.recurrence === "weekly") {
+            d0.setDate(d0.getDate() + 7);
+            nextDate = localDate(d0);
+          } else if (current.recurrence === "monthly") {
+            d0.setMonth(d0.getMonth() + 1);
+            nextDate = localDate(d0);
+          }
+          const newTask: Task = {
+            ...current,
+            id: uid(),
+            status: "todo",
+            completedAt: null,
+            dueDate: nextDate,
+            createdAt: nowIso(),
+            updatedAt: nowIso(),
+            archivedAt: null,
+            recurrenceGroupId: groupId,
+            timeSpentMinutes: 0,
+            subtasks: [],
+          };
+          tasks = [newTask, ...tasks];
+        }
+        return { ...d, tasks };
+      });
+    },
 
     addNote: (input) => {
       const note: Note = stamp({
@@ -817,9 +862,11 @@ export const useStore = create<StoreState>((set, get) => {
         parent: { type: "task", id: taskId },
         completedAt: null,
         tags: input.tags ?? [],
-        subtasks: [],
+                subtasks: [],
         dependencies: [],
         recurrence: "none",
+        recurrenceGroupId: null,
+        timeSpentMinutes: 0,
       });
       commit((d) => ({
         ...d,
@@ -1105,13 +1152,14 @@ export const useStore = create<StoreState>((set, get) => {
       const completed: FocusSession = {
         ...focusSession,
         status: "complete",
-        completedAt: new Date().toISOString(),
+        completedAt: nowIso(),
       };
       // Link session to task if applicable
+      const elapsedMinutes = Math.round(focusSession.elapsedSeconds / 60);
       const nextTasks = focusSession.taskId
         ? data.tasks.map((t) =>
             t.id === focusSession.taskId
-              ? { ...t, updatedAt: new Date().toISOString() }
+              ? { ...t, updatedAt: nowIso(), timeSpentMinutes: (t.timeSpentMinutes ?? 0) + elapsedMinutes }
               : t,
           )
         : data.tasks;
