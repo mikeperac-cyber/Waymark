@@ -326,6 +326,8 @@ interface StoreState {
   addLink: (input: Partial<LinkItem> & { url: string }) => LinkItem;
   updateLink: (id: string, patch: Partial<LinkItem>) => void;
   updateLinks: (ids: string[], patch: Partial<LinkItem>) => void;
+  bulkTagLinks: (ids: string[], addTag?: string, removeTag?: string) => void;
+  bulkTagItems: (type: ItemType, ids: string[], addTag?: string, removeTag?: string) => void;
   addLinks: (inputs: (Partial<LinkItem> & { url: string })[]) => number;
 
   addTool: (input: Partial<Tool> & { name: string }) => Tool;
@@ -348,6 +350,7 @@ interface StoreState {
 
   addReminder: (input: Partial<Reminder> & { title: string; remindAt: string }) => Reminder;
   updateReminder: (id: string, patch: Partial<Reminder>) => void;
+  updateReminders: (ids: string[], patch: Partial<Reminder>) => void;
 
   addDoc: (input: Partial<Doc> & { title: string }) => Doc;
   updateDoc: (id: string, patch: Partial<Doc>) => void;
@@ -540,9 +543,55 @@ export const useStore = create<StoreState>((set, get) => {
       }));
     },
 
+    bulkTagLinks: (ids, addTag, removeTag) => {
+      if (!ids.length) return;
+      const idSet = new Set(ids);
+      const add = addTag?.trim().toLowerCase();
+      const remove = removeTag?.trim().toLowerCase();
+      const now = nowIso();
+      commit((d) => ({
+        ...d,
+        links: d.links.map((l) => {
+          if (!idSet.has(l.id)) return l;
+          let tags = l.tags;
+          if (remove) tags = tags.filter((t) => t.toLowerCase() !== remove);
+          if (add && !tags.some((t) => t.toLowerCase() === add)) tags = [...tags, add];
+          return { ...l, tags, updatedAt: now };
+        }),
+      }));
+    },
+
+    bulkTagItems: (type, ids, addTag, removeTag) => {
+      if (!ids.length) return;
+      const idSet = new Set(ids);
+      const add = addTag?.trim().toLowerCase();
+      const remove = removeTag?.trim().toLowerCase();
+      if (!add && !remove) return;
+      const key = COLLECTION[type];
+      const now = nowIso();
+      commit((d) => {
+        const items = d[key] as unknown as { id: string; tags: string[]; updatedAt: string }[];
+        return {
+          ...d,
+          [key]: items.map((item) => {
+            if (!idSet.has(item.id)) return item;
+            let tags = item.tags;
+            if (remove) tags = tags.filter((tag) => tag.toLowerCase() !== remove);
+            if (add && !tags.some((tag) => tag.toLowerCase() === add)) tags = [...tags, add];
+            return { ...item, tags, updatedAt: now };
+          }),
+        };
+      });
+    },
+
     addLinks: (inputs) => {
       const existing = new Set(get().data.links.map((l) => l.url));
-      const fresh = inputs.filter((i) => !existing.has(i.url));
+      const seen = new Set<string>();
+      const fresh = inputs.filter((i) => {
+        if (existing.has(i.url) || seen.has(i.url)) return false;
+        seen.add(i.url);
+        return true;
+      });
       if (!fresh.length) return 0;
       const links: LinkItem[] = fresh.map((input) =>
         stamp({
@@ -775,6 +824,18 @@ export const useStore = create<StoreState>((set, get) => {
         ...d,
         reminders: d.reminders.map((r) => (r.id === id ? { ...r, ...patch, updatedAt: nowIso() } : r)),
       })),
+
+    updateReminders: (ids, patch) => {
+      if (!ids.length) return;
+      const idSet = new Set(ids);
+      const now = nowIso();
+      commit((d) => ({
+        ...d,
+        reminders: d.reminders.map((r) =>
+          idSet.has(r.id) ? { ...r, ...patch, updatedAt: now } : r,
+        ),
+      }));
+    },
 
     archiveItem: (type, id) =>
       commit((d) => ({

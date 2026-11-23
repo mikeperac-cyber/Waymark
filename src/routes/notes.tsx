@@ -4,6 +4,8 @@ import { useStore } from "@/lib/store";
 import type { Note } from "@/lib/types";
 import { PageHeader, Button, EmptyState, inputCls, Tag, useDebounced } from "@/components/common";
 import { NoteDialog } from "@/components/dialogs";
+import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
+import { RelatedItems } from "@/components/related-items";
 
 export function NotesPage() {
   const data = useStore((s) => s.data);
@@ -13,6 +15,8 @@ export function NotesPage() {
   const debouncedQuery = useDebounced(query);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Note | null>(null);
+  const [showGraph, setShowGraph] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const notes = useMemo(() => {
     const q = debouncedQuery.toLowerCase();
@@ -52,11 +56,53 @@ export function NotesPage() {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <button className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted" onClick={() => setShowGraph((v) => !v)}>
+          {showGraph ? "Hide graph" : "Show graph"}
+        </button>
+        <SelectAll ids={notes.map((n) => n.id)} selected={selected} onChange={setSelected} />
+      </div>
+      <BulkEditBar type="note" ids={[...selected]} onClear={() => setSelected(new Set())} />
+      {showGraph && notes.length > 0 && (
+        <div className="mb-4 overflow-auto rounded-xl border border-border bg-card p-2">
+          <svg width={Math.max(300, notes.length * 40)} height={240}>
+            {notes.map((n, i) => {
+              const angle = (i / notes.length) * Math.PI * 2;
+              const x = 120 + Math.cos(angle) * 90;
+              const y = 120 + Math.sin(angle) * 90;
+              const linked = notes.filter((o) => o.body.includes(`[[${n.title}]]`));
+              return (
+                <g key={n.id}>
+                  {linked.map((o) => {
+                    const j = notes.indexOf(o);
+                    const a2 = (j / notes.length) * Math.PI * 2;
+                    return <line key={o.id} x1={x} y1={y} x2={120 + Math.cos(a2) * 90} y2={120 + Math.sin(a2) * 90} className="stroke-slate-400" strokeWidth={1} />;
+                  })}
+                  <circle cx={x} cy={y} r={6} className="fill-primary" />
+                  <text x={x + 8} y={y + 3} className="fill-foreground text-[9px]">{n.title.slice(0, 12)}</text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      )}
       {!notes.length && <EmptyState icon={<StickyNote />} title="No notes here" body="" />}
       <div className="grid gap-4 md:grid-cols-2">
         {notes.map((n) => (
           <article key={n.id} className="rounded-lg border border-border bg-card p-4">
             <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 accent-[var(--signal)]"
+                aria-label={`Select ${n.title}`}
+                checked={selected.has(n.id)}
+                onChange={(event) => {
+                  const next = new Set(selected);
+                  if (event.target.checked) next.add(n.id);
+                  else next.delete(n.id);
+                  setSelected(next);
+                }}
+              />
               <Button
                 variant="ghost"
                 className="min-w-0 flex-1 p-0 text-left text-foreground"
@@ -90,6 +136,30 @@ export function NotesPage() {
                 <Tag key={t}>{t}</Tag>
               ))}
             </div>
+            <RelatedItems type="note" id={n.id} tags={n.tags} />
+            {(() => {
+              const backlinks = data.notes.filter(
+                (o) => o.id !== n.id && !o.archivedAt && o.body.includes(`[[${n.title}]]`),
+              );
+              if (!backlinks.length) return null;
+              return (
+                <div className="mt-2 border-t border-border pt-2">
+                  <p className="text-[11px] font-medium text-muted-foreground">Backlinks</p>
+                  <ul className="mt-1 space-y-0.5">
+                    {backlinks.map((b) => (
+                      <li key={b.id}>
+                        <button
+                          className="text-xs text-primary hover:underline"
+                          onClick={() => { setEditing(b); setOpen(true); }}
+                        >
+                          {b.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
           </article>
         ))}
       </div>

@@ -6,12 +6,14 @@ import { TOOL_STATUSES } from "@/lib/types";
 import { pageHead } from "@/lib/page-head";
 import { PageHeader, Button, EmptyState, inputCls, Tag, useDebounced } from "@/components/common";
 import { ToolDialog } from "@/components/dialogs";
+import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
 
 export function ToolsPage() {
   const data = useStore((s) => s.data);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebounced(query);
   const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const tools = useMemo(() => {
     const q = debouncedQuery.toLowerCase();
@@ -34,13 +36,17 @@ export function ToolsPage() {
           </Button>
         }
       />
-      <input
-        aria-label="Search tools"
-        className={`${inputCls} mb-5 max-w-sm`}
-        placeholder="Search tools…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <input
+          aria-label="Search tools"
+          className={`${inputCls} max-w-sm`}
+          placeholder="Search tools…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <SelectAll ids={tools.map((t) => t.id)} selected={selected} onChange={setSelected} />
+      </div>
+      <BulkEditBar type="tool" ids={[...selected]} onClear={() => setSelected(new Set())} />
       {!tools.length ? (
         <EmptyState
           icon={<Wrench />}
@@ -66,7 +72,22 @@ export function ToolsPage() {
                       params={{ toolId: t.id }}
                       className="block rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary"
                     >
-                      <h3 className="font-display font-semibold">{t.name}</h3>
+                      <div className="flex items-start gap-2">
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-4 w-4 shrink-0 accent-[var(--signal)]"
+                          aria-label={`Select ${t.name}`}
+                          checked={selected.has(t.id)}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            const next = new Set(selected);
+                            if (event.target.checked) next.add(t.id);
+                            else next.delete(t.id);
+                            setSelected(next);
+                          }}
+                        />
+                        <h3 className="font-display font-semibold">{t.name}</h3>
+                      </div>
                       {t.description && (
                         <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
                           {t.description}

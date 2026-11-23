@@ -1,12 +1,14 @@
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   Archive,
   ClipboardPaste,
   Link2,
   Pencil,
   Plus,
   Star,
+  Tag as TagIcon,
   Trash2,
   Upload,
   X,
@@ -18,6 +20,7 @@ import { displayUrl, extractUrls, faviconUrl } from "@/lib/url";
 import { parseBookmarkFile } from "@/lib/bookmarks";
 import { openUrl } from "@/lib/platform";
 import { relativeTime } from "@/lib/dates";
+import { getLinkHealth, type LinkHealth } from "@/lib/link-health";
 import { cn } from "@/lib/utils";
 import {
   PageHeader,
@@ -87,11 +90,13 @@ function LinkRow({
   selected,
   onSelect,
   onEdit,
+  health,
 }: {
   link: LinkItem;
   selected: boolean;
   onSelect: (on: boolean) => void;
   onEdit: () => void;
+  health: LinkHealth;
 }) {
   const updateLink = useStore((s) => s.updateLink);
   const archiveItem = useStore((s) => s.archiveItem);
@@ -148,6 +153,20 @@ function LinkRow({
         ))}
       </div>
       <LinkStatusBadge status={link.status} />
+      {health.state !== "ok" && (
+        <span
+          className={cn(
+            "hidden shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium sm:flex",
+            health.state === "invalid" || health.state === "duplicate"
+              ? "bg-destructive/10 text-destructive"
+              : "bg-warning-soft text-warning",
+          )}
+          title={health.reason}
+        >
+          <AlertTriangle className="h-3 w-3" />
+          {health.state === "duplicate" ? "Duplicate" : health.state === "invalid" ? "Invalid" : "Stale"}
+        </span>
+      )}
       <span className="hidden w-16 shrink-0 text-right text-[11px] text-muted-foreground lg:block">
         {link.visits > 0 ? `${link.visits}× · ` : ""}
         {relativeTime(link.createdAt)}
@@ -185,6 +204,7 @@ export function LinksPage() {
   const [status, setStatus] = useState<"all" | LinkStatus>("all");
   const [tag, setTag] = useState<string | null>(null);
   const [favOnly, setFavOnly] = useState(false);
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [sort, setSort] = useState<SortKey>("newest");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [addOpen, setAddOpen] = useState(false);
@@ -195,12 +215,21 @@ export function LinksPage() {
 
   const active = useMemo(() => links.filter((l) => !l.archivedAt), [links]);
   const allTags = useMemo(() => [...new Set(active.flatMap((l) => l.tags))].sort(), [active]);
+  const healthById = useMemo(
+    () => new Map(active.map((link) => [link.id, getLinkHealth(link, active)])),
+    [active],
+  );
+  const reviewCount = useMemo(
+    () => [...healthById.values()].filter((health) => health.state !== "ok").length,
+    [healthById],
+  );
 
   const filtered = useMemo(() => {
     let out = active;
     if (status !== "all") out = out.filter((l) => l.status === status);
     if (tag) out = out.filter((l) => l.tags.includes(tag));
     if (favOnly) out = out.filter((l) => l.favorite);
+    if (reviewOnly) out = out.filter((l) => healthById.get(l.id)?.state !== "ok");
     if (query.trim()) {
       const needle = query.trim().toLowerCase();
       out = out.filter(
@@ -216,7 +245,7 @@ export function LinksPage() {
     else if (sort === "visits") sorted.sort((a, b) => b.visits - a.visits);
     else sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return sorted;
-  }, [active, status, tag, favOnly, query, sort]);
+  }, [active, status, tag, favOnly, reviewOnly, healthById, query, sort]);
 
   const toggleAll = (on: boolean) => setSelected(on ? new Set(filtered.map((l) => l.id)) : new Set());
 
@@ -276,11 +305,13 @@ export function LinksPage() {
         <input
           className={cn(inputCls, "max-w-xs")}
           placeholder="Search links…"
+          aria-label="Search links"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
         <select
           className={cn(inputCls, "w-auto")}
+          aria-label="Filter by status"
           value={status}
           onChange={(e) => setStatus(e.target.value as typeof status)}
         >
@@ -294,6 +325,7 @@ export function LinksPage() {
         {allTags.length > 0 && (
           <select
             className={cn(inputCls, "w-auto")}
+            aria-label="Filter by tag"
             value={tag ?? ""}
             onChange={(e) => setTag(e.target.value || null)}
           >
@@ -311,8 +343,16 @@ export function LinksPage() {
         >
           <Star className={cn("h-4 w-4", favOnly && "fill-warning")} /> Favorites
         </button>
+        <button
+          className={cn(btnSecondary, reviewOnly && "border-warning bg-warning-soft text-warning")}
+          onClick={() => setReviewOnly((v) => !v)}
+          title="Links that are stale, duplicated, or invalid"
+        >
+          <AlertTriangle className="h-4 w-4" /> Needs review {reviewCount > 0 ? reviewCount : ""}
+        </button>
         <select
           className={cn(inputCls, "w-auto")}
+          aria-label="Sort links"
           value={sort}
           onChange={(e) => setSort(e.target.value as SortKey)}
         >
@@ -327,6 +367,7 @@ export function LinksPage() {
           <span className="text-sm font-medium">{selected.size} selected</span>
           <select
             className={cn(inputCls, "w-auto py-1 text-xs")}
+            aria-label="Set status"
             value=""
             onChange={(e) => {
               const v = e.target.value as LinkStatus;
@@ -343,6 +384,43 @@ export function LinksPage() {
               </option>
             ))}
           </select>
+          <button
+            className={btnGhost}
+            onClick={() => {
+              const tag = window.prompt("Tag to add to selected links:");
+              if (!tag?.trim()) return;
+              useStore.getState().bulkTagLinks([...selected], tag.trim(), undefined);
+              setSelected(new Set());
+              toast.success("Tag added");
+            }}
+          >
+            <TagIcon className="h-4 w-4" /> Add tag
+          </button>
+          <button
+            className={btnGhost}
+            onClick={() => {
+              const tag = window.prompt("Tag to remove from selected links:");
+              if (!tag?.trim()) return;
+              useStore.getState().bulkTagLinks([...selected], undefined, tag.trim());
+              setSelected(new Set());
+              toast.success("Tag removed");
+            }}
+          >
+            <TagIcon className="h-4 w-4" /> Remove tag
+          </button>
+          <button
+            className={btnGhost}
+            onClick={() => {
+              const tags = window.prompt("Set tags for selected links (comma-separated):");
+              if (tags === null) return;
+              const list = tags.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+              useStore.getState().updateLinks([...selected], { tags: list });
+              setSelected(new Set());
+              toast.success("Tags updated");
+            }}
+          >
+            <TagIcon className="h-4 w-4" /> Set tags
+          </button>
           <button
             className={btnGhost}
             onClick={() => {
@@ -400,6 +478,7 @@ export function LinksPage() {
                 setSelected(next);
               }}
               onEdit={() => setEditing(l)}
+              health={healthById.get(l.id) ?? { state: "ok", reason: "" }}
             />
           ))}
         </div>

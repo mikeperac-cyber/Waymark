@@ -7,6 +7,8 @@ import { priorityRank } from "@/lib/types";
 import { today, formatDate } from "@/lib/dates";
 import { PageHeader, Button, EmptyState, PriorityBadge, Checkbox, Toolbar, inputCls, useDebounced } from "@/components/common";
 import { TaskEditor } from "@/components/task-editor-extension";
+import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
+import { RelatedItems } from "@/components/related-items";
 
 export function TasksPage() {
   const data = useStore((s) => s.data);
@@ -18,6 +20,7 @@ export function TasksPage() {
   const [priority, setPriority] = useState("all");
   const [editing, setEditing] = useState<Task | null>(null);
   const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const tasks = useMemo(() => {
     const q = debouncedQuery.toLowerCase();
@@ -118,6 +121,11 @@ export function TasksPage() {
         </select>
       </Toolbar>
 
+      <div className="mb-3 flex items-center gap-3">
+        <SelectAll ids={tasks.map((x) => x.id)} selected={selected} onChange={setSelected} />
+      </div>
+      <BulkEditBar type="task" ids={[...selected]} onClear={() => setSelected(new Set())} />
+
       {!tasks.length && <EmptyState icon={<ListChecks />} title="No tasks here" body="" />}
 
       {groups.map((g) => {
@@ -133,6 +141,18 @@ export function TasksPage() {
             <div className="space-y-px">
               {items.map((x) => (
                 <div key={x.id} className="row group/row">
+                  <input
+                    type="checkbox"
+                    className="h-3.5 w-3.5 shrink-0 accent-[var(--signal)]"
+                    aria-label={`Select ${x.title}`}
+                    checked={selected.has(x.id)}
+                    onChange={(event) => {
+                      const next = new Set(selected);
+                      if (event.target.checked) next.add(x.id);
+                      else next.delete(x.id);
+                      setSelected(next);
+                    }}
+                  />
                   <Checkbox
                     checked={x.status === "done"}
                     label={`Complete ${x.title}`}
@@ -163,6 +183,7 @@ export function TasksPage() {
                         {data.tools.find((tool) => tool.id === x.parent?.id)?.name ?? "Tool"}
                       </Link>
                     )}
+                    <RelatedItems type="task" id={x.id} tags={x.tags} className="mt-1" />
                   </div>
                   <PriorityBadge priority={x.priority} />
                   <span className="tabular w-20 shrink-0 text-right text-xs text-muted-foreground">

@@ -7,6 +7,8 @@ import { PageHeader, Button, EmptyState, inputCls, Tag, useDebounced } from "@/c
 import { DocDialog } from "@/components/dialogs";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { bridge } from "@/lib/platform";
+import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
+import { RelatedItems } from "@/components/related-items";
 
 export function DocsPage() {
   const data = useStore((s) => s.data);
@@ -17,6 +19,7 @@ export function DocsPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Doc | null>(null);
   const [docKind, setDocKind] = useState<"doc" | "table">("doc");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const docs = useMemo(() => {
     const q = debouncedQuery.toLowerCase();
@@ -67,13 +70,17 @@ export function DocsPage() {
           </div>
         }
       />
-      <input
-        aria-label="Search documents"
-        className={`${inputCls} mb-5 max-w-sm`}
-        placeholder="Search documents…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <input
+          aria-label="Search documents"
+          className={`${inputCls} max-w-sm`}
+          placeholder="Search documents…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <SelectAll ids={docs.map((d) => d.id)} selected={selected} onChange={setSelected} />
+      </div>
+      <BulkEditBar type="doc" ids={[...selected]} onClear={() => setSelected(new Set())} />
       {!docs.length && (
         <EmptyState
           icon={<FileText />}
@@ -89,6 +96,18 @@ export function DocsPage() {
         {docs.map((d) => (
           <article key={d.id} className="surface surface-interactive p-4 transition-colors">
             <div className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 shrink-0 accent-[var(--signal)]"
+                aria-label={`Select ${d.title}`}
+                checked={selected.has(d.id)}
+                onChange={(event) => {
+                  const next = new Set(selected);
+                  if (event.target.checked) next.add(d.id);
+                  else next.delete(d.id);
+                  setSelected(next);
+                }}
+              />
               <Button
                 variant="ghost"
                 className="min-w-0 flex-1 p-0 text-left text-foreground"
@@ -153,6 +172,7 @@ export function DocsPage() {
                 <Tag key={t}>{t}</Tag>
               ))}
             </div>
+            <RelatedItems type="doc" id={d.id} tags={d.tags} />
           </article>
         ))}
       </div>

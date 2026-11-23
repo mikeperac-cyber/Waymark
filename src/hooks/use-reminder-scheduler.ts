@@ -25,11 +25,16 @@ export function useReminderScheduler(): void {
     const tick = () => {
       const { data, updateReminder } = useStore.getState();
       const now = Date.now();
-      for (const r of data.reminders) {
-        if (r.archivedAt || r.done) continue;
+      // Snapshot so updates during the loop don't mutate the iterated list.
+      const due = data.reminders.filter((r) => {
+        if (r.archivedAt || r.done) return false;
         const at = new Date(r.remindAt).getTime();
-        if (Number.isNaN(at) || at > now) continue;
-
+        return !Number.isNaN(at) && at <= now;
+      });
+      for (const r of due) {
+        // Guard against double-fire if the same reminder slipped through twice.
+        const fresh = useStore.getState().data.reminders.find((x) => x.id === r.id);
+        if (!fresh || fresh.done || fresh.lastFiredAt === nowIso()) continue;
         if (data.settings.notifications) {
           desktopNotify(r.title, r.message || "Waymark reminder");
         }
