@@ -65,8 +65,9 @@ export function buildDependencyGraph(tasks: Task[]): DependencyGraph {
   }
 
   const order: string[] = [];
-  while (queue.length > 0) {
-    const id = queue.shift()!;
+  // Head index instead of queue.shift(): O(1) dequeue, no array re-indexing.
+  for (let head = 0; head < queue.length; head++) {
+    const id = queue[head]!;
     order.push(id);
     for (const child of children.get(id) ?? []) {
       const newDeg = (inDegree.get(child) ?? 1) - 1;

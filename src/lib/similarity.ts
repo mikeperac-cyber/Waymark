@@ -63,23 +63,10 @@ export function diceFromSets(a: Set<string>, b: Set<string>): number {
   return (2 * overlap) / (a.size + b.size);
 }
 
-export function dice(a: string, b: string): number {
-  return diceFromSets(bigrams(a), bigrams(b));
-}
-
 export function jaccardFromSets(sa: Set<string>, sb: Set<string>): number {
   if (sa.size === 0 && sb.size === 0) return 0;
   let inter = 0;
   const [small, large] = sa.size <= sb.size ? [sa, sb] : [sb, sa];
   for (const t of small) if (large.has(t)) inter++;
   return inter / (sa.size + sb.size - inter);
-}
-
-export function jaccard(a: string[], b: string[]): number {
-  return jaccardFromSets(new Set(a), new Set(b));
-}
-
-/** Combined title similarity: max of character and word overlap. */
-export function titleSimilarity(a: string, b: string): number {
-  return Math.max(dice(a, b), jaccard(tokens(a), tokens(b)));
 }

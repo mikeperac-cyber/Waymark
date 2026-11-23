@@ -326,13 +326,22 @@ export function findDuplicateTools(tools: Tool[], dismissed: string[]): ToolDupl
     }
   }
 
-  // Name-similar pairs, only for tools without a matching URL group
-  const nameIndex = active.map((t) => indexName(t.name));
-  for (let i = 0; i < active.length; i++) {
-    const a = active[i]!;
+  // Name-similar pairs, only for tools without a matching URL group.
+  // Cap the O(n²) comparison scan (same bound as findDuplicateLinks groups).
+  // Scan the 200 most recently touched tools so coverage is deterministic
+  // (insertion order would otherwise decide which tools are ever compared),
+  // and index only the scanned subset.
+  const byRecency = [...active].sort((x, y) => (y.updatedAt || "").localeCompare(x.updatedAt || ""));
+  const scanList = byRecency.length > 200 ? byRecency.slice(0, 200) : byRecency;
+  const nameIndex = scanList.map((t) => indexName(t.name));
+  const scanCount = scanList.length;
+  for (let i = 0; i < scanCount; i++) {
+    const a = scanList[i]!;
     const ai = nameIndex[i]!;
-    for (let j = i + 1; j < active.length; j++) {
-      const b = active[j]!;
+    for (let j = i + 1; j < scanCount; j++) {
+      // Must come from scanList: active has a different order, so pairing it by
+      // index would compare one tool with another one's indexed name.
+      const b = scanList[j]!;
       const key = `tool:${pairKey(a.id, b.id)}`;
       if (seen.has(key)) continue;
       if (dismissedSet.has(key)) continue;
@@ -362,7 +371,13 @@ export function findDuplicateNotes(notes: Note[], dismissed: string[]): NoteDupl
   const dismissedSet = new Set(dismissed);
   const pairs: NoteDuplicatePair[] = [];
 
-  const prepared = active.map((n) => {
+  // Cap the O(n²) comparison scan (same bound as findDuplicateLinks groups);
+  // full note bodies make per-pair bigram work especially expensive.
+  // Compare the 200 most recently touched notes for deterministic coverage.
+  const byRecency = [...active].sort((x, y) => (y.updatedAt || "").localeCompare(x.updatedAt || ""));
+  const capped = byRecency.length > 200 ? byRecency.slice(0, 200) : byRecency;
+
+  const prepared = capped.map((n) => {
     const text = `${n.title} ${n.body}`;
     return {
       note: n,
