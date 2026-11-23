@@ -18,6 +18,7 @@ import {
   Clock,
   Timer,
   Calendar,
+  Activity,
   BarChart3,
   Globe,
   Undo2,
@@ -40,6 +41,7 @@ import {
   CircleHelp,
   Info,
   Keyboard,
+  ShieldCheck,
   RotateCcw,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -166,7 +168,9 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/match": <GitMerge className="h-4 w-4" />,
   "/archive": <Archive className="h-4 w-4" />,
   "/settings": <SettingsIcon className="h-4 w-4" />,
-  "/focus": <Timer className="h-4 w-4" />,
+    "/focus": <Timer className="h-4 w-4" />,
+  "/calendar": <Calendar className="h-4 w-4" />,
+  "/habits": <Activity className="h-4 w-4" />,
   "/journal": <Calendar className="h-4 w-4" />,
   "/review": <BarChart3 className="h-4 w-4" />,
 };
@@ -280,9 +284,10 @@ function Sidebar({
       if (d.archivedAt) archived++;
       else docs++;
     }
-    for (const f of data.focusSessions) {
-      if (!f.completedAt) activeFocus++;
-    }
+    // Only persisted (completed) sessions survive a reload, so an "active"
+    // badge here would always be stale. Report 0 until a live session store
+    // lands; the Focus page itself shows the running timer.
+    activeFocus = 0;
 
     return {
       "/links": links,
@@ -592,6 +597,53 @@ function Palette({
                 <Download className="h-4 w-4 text-muted-foreground" /> Export backup
               </Command.Item>
               <Command.Item
+                value="archive completed tasks done cleanup"
+                onSelect={() =>
+                  act(() => {
+                    const done = useStore
+                      .getState()
+                      .data.tasks.filter((task) => task.status === "done" && !task.archivedAt)
+                      .map((task) => task.id);
+                    if (!done.length) {
+                      toast("No completed tasks to archive");
+                      return;
+                    }
+                    useStore.getState().archiveItems("task", done);
+                    toast.success(`Archived ${done.length} completed task${done.length === 1 ? "" : "s"}`);
+                  })
+                }
+                className={itemCls}
+              >
+                <Archive className="h-4 w-4 text-muted-foreground" /> Archive completed tasks
+              </Command.Item>
+              <Command.Item
+                value="mark inbox links active organize"
+                onSelect={() =>
+                  act(() => {
+                    const inbox = useStore
+                      .getState()
+                      .data.links.filter((link) => link.status === "inbox" && !link.archivedAt)
+                      .map((link) => link.id);
+                    if (!inbox.length) {
+                      toast("No inbox links to activate");
+                      return;
+                    }
+                    useStore.getState().updateLinks(inbox, { status: "active" });
+                    toast.success(`Activated ${inbox.length} link${inbox.length === 1 ? "" : "s"}`);
+                  })
+                }
+                className={itemCls}
+              >
+                <Link2 className="h-4 w-4 text-muted-foreground" /> Mark inbox links active
+              </Command.Item>
+              <Command.Item
+                value="workspace health verify backup settings"
+                onSelect={() => go("/settings")}
+                className={itemCls}
+              >
+                <ShieldCheck className="h-4 w-4 text-muted-foreground" /> Workspace health and backups
+              </Command.Item>
+              <Command.Item
                 value="about waymark version info"
                 onSelect={() => act(() => onAbout())}
                 className={itemCls}
@@ -796,11 +848,13 @@ function RecoveryDialog() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = useStore((s) => s.hydrated);
+  const onboarded = useStore((s) => s.data.onboarded);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
 
   // Wide surfaces get room to breathe; reading surfaces keep a sane measure.
   // One global max-width made the board cramped and the tags page adrift.
@@ -822,6 +876,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     const b = bridge();
     const settings = useStore.getState().data.settings;
     b?.setCloseToTray(settings.closeToTray);
+    // launchAtLogin is reconciled by the main process at startup (F13):
+    // main re-registers the OS login item with the current execPath only
+    // when it drifts from the persisted setting.
   }, []);
 
   // Register/unregister the desktop global hotkey with the setting
@@ -910,6 +967,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  useEffect(() => {
+    if (hydrated && !onboarded) setOnboardingOpen(true);
+  }, [hydrated, onboarded]);
+
   if (!hydrated) {
     return (
       <div className="flex h-screen items-center justify-center bg-background">
@@ -975,6 +1036,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <Modal open={onboardingOpen} onOpenChange={setOnboardingOpen} title="Welcome to Waymark">
+        <div className="space-y-3 text-sm">
+          <p>Waymark keeps your links, tools, tasks, notes, reminders and documents on this machine.</p>
+          <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
+            <li>Save links and tools, then connect them to tasks and notes.</li>
+            <li>Use Ctrl+K to search everything, Ctrl+B to toggle the sidebar.</li>
+            <li>Track habits, focus sessions, and journal entries.</li>
+          </ul>
+          <div className="flex justify-end">
+            <button className={btnPrimary} onClick={() => { useStore.getState().setOnboarded(); setOnboardingOpen(false); }}>Get started</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
