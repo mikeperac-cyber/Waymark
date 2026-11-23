@@ -13,6 +13,7 @@ function emptyData(): WorkspaceData {
     journalEntries: [],
     toolComparisons: [],
     dismissedMatches: [], onboarded: false,
+    habits: [],
   };
 }
 
@@ -65,9 +66,27 @@ describe("runUnifiedSearch", () => {
   it("sorts by relevance by default", () => {
     const data = {
       ...emptyData(),
-      links: [mkLink("1", "milk"), mkLink("2", "buy milk today at the store")],
+      tasks: [mkTask("1", "Documentation for react hooks"), mkTask("2", "react documentation site")],
     };
-    const results = runUnifiedSearch({ ...emptySearchQuery(), q: "milk" }, data);
+    const results = runUnifiedSearch({ ...emptySearchQuery(), q: "react documentation" }, data);
     expect(results.length).toBe(2);
+    // The exact-phrase item earns the phrase bonus and must rank first.
+    expect(results[0]!.id).toBe("2");
+  });
+
+  it("matches a stopword-only query via substring fallback", () => {
+    const data = { ...emptyData(), tasks: [mkTask("1", "the final frontier")] };
+    const results = runUnifiedSearch({ ...emptySearchQuery(), q: "the" }, data);
+    expect(results).toHaveLength(1);
+  });
+
+  it("filters results by tags in the query", () => {
+    const data = {
+      ...emptyData(),
+      links: [mkLink("1", "React docs", ["frontend"]), mkLink("2", "Node guide", ["backend"])],
+    };
+    const results = runUnifiedSearch({ ...emptySearchQuery(), q: "docs guide", tags: ["frontend"] }, data);
+    expect(results).toHaveLength(1);
+    expect(results[0]!.title).toBe("React docs");
   });
 });

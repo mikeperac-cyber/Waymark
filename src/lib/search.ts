@@ -22,7 +22,7 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
 
   function scoreText(haystack: string): number {
     const lowerH = haystack.toLowerCase();
-    if (queryTokens.length === 0) return 0;
+    if (queryTokens.length === 0) return lowerH.includes(lowerQ.trim()) ? 5 : 0;
     if (queryTokens.length === 1) {
       return lowerH.includes(lowerQ.trim()) ? 10 : 0;
     }
@@ -30,7 +30,16 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
     for (const tok of queryTokens) {
       if (lowerH.includes(tok)) hits++;
     }
-    if (hits === 0) return 0;
+    if (hits === 0) {
+      // Fuzzy fallback: allow small typos in any query token.
+      const words = lowerH.split(/[^a-z0-9]+/).filter(Boolean);
+      let fuzzyHits = 0;
+      for (const tok of queryTokens) {
+        if (words.some((w) => editDistance(tok, w) <= Math.max(1, Math.floor(tok.length / 4)))) fuzzyHits++;
+      }
+      if (fuzzyHits === 0 || fuzzyHits < queryTokens.length) return 0;
+      return 5;
+    }
     const phraseBonus = lowerH.includes(lowerQ.trim()) ? 5 : 0;
     return Math.round((hits / queryTokens.length) * 10) + phraseBonus;
   }
@@ -140,8 +149,19 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
     }
   }
 
+  // Apply tag filter: keep only results carrying every requested tag.
+  const wantedTags = query.tags ?? [];
+  const tagFiltered =
+    wantedTags.length === 0
+      ? results
+      : results.filter((r) =>
+          wantedTags.every((t) =>
+            (r.tags ?? []).some((rt) => rt.toLowerCase() === t.toLowerCase()),
+          ),
+        );
+
   // Apply scope filter (scope values are plural collection names)
-  const scoped = scope === "all" ? results : results.filter((r) => COLLECTION[r.type] === scope);
+  const scoped = scope === "all" ? tagFiltered : tagFiltered.filter((r) => COLLECTION[r.type] === scope);
 
   // Sort
   const sorted = [...scoped].sort((a, b) => {
@@ -166,6 +186,22 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
 function tokenize(q: string): string[] {
   const STOP = new Set(["the", "a", "an", "is", "are", "was", "were", "in", "on", "at", "to", "for", "of", "and", "or", "it", "this", "that", "with", "from"]);
   return q.split(/\s+/).filter((t) => t.length > 1 && !STOP.has(t));
+}
+
+function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + cost);
+    }
+    prev = cur;
+  }
+  return prev[b.length]!;
 }
 
 function truncate(text: string, max: number): string {
