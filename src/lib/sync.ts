@@ -1,5 +1,5 @@
 import { today } from "./dates";
-import { serializeWorkspace } from "./backup";
+import { downloadTextFile, serializeWorkspace } from "./backup";
 import type { WorkspaceData } from "./types";
 
 export interface SyncStatus {
@@ -10,19 +10,39 @@ export interface SyncStatus {
 
 const SYNC_KEY = "waymark-sync-v1";
 
+const DEVICE_KEY = "waymark-device-id-v1";
+const LEGACY_DEVICE_KEY = "waymark-device-id";
+const DEVICE_ID_RE = /^dev-[\w-]+$/;
+
 export function getDeviceId(): string {
-  let id = localStorage.getItem("waymark-device-id");
-  if (!id) {
-    id = `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    localStorage.setItem("waymark-device-id", id);
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id || !DEVICE_ID_RE.test(id)) {
+      // Adopt a valid legacy id once, otherwise generate a fresh one.
+      const legacy = localStorage.getItem(LEGACY_DEVICE_KEY);
+      id = legacy && DEVICE_ID_RE.test(legacy) ? legacy : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   }
-  return id;
 }
 
 export function loadSyncStatus(): SyncStatus {
   try {
     const raw = localStorage.getItem(SYNC_KEY);
-    if (raw) return JSON.parse(raw) as SyncStatus;
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const p = parsed as Partial<SyncStatus>;
+        return {
+          lastExportAt: typeof p.lastExportAt === "string" ? p.lastExportAt : null,
+          lastImportAt: typeof p.lastImportAt === "string" ? p.lastImportAt : null,
+          deviceId: typeof p.deviceId === "string" && DEVICE_ID_RE.test(p.deviceId) ? p.deviceId : getDeviceId(),
+        };
+      }
+    }
   } catch { /* ignore */ }
   return { lastExportAt: null, lastImportAt: null, deviceId: getDeviceId() };
 }
@@ -35,14 +55,7 @@ export function saveSyncStatus(s: SyncStatus): void {
 export function exportSnapshot(data: WorkspaceData): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const filename = `waymark-snapshot-${today()}-${stamp}.json`;
-  const json = serializeWorkspace(data);
-  const blob = new Blob([json], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 500);
+  downloadTextFile(filename, serializeWorkspace(data));
   const s = loadSyncStatus();
   s.lastExportAt = new Date().toISOString();
   saveSyncStatus(s);
