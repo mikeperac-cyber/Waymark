@@ -4,10 +4,13 @@ import type { Table } from "@/lib/types";
 import {
   addColumn,
   addRow,
+  evaluateFormula,
+  parseCsv,
   removeColumn,
   removeRow,
   setCell,
   setHeader,
+  sortTable,
   tableToCsv,
 } from "@/lib/tables";
 import { bridge } from "@/lib/platform";
@@ -30,6 +33,8 @@ export function TableEditor({
   onChange: (next: Table) => void;
 }) {
   const [exportMsg, setExportMsg] = useState("");
+  const [sortCol, setSortCol] = useState(0);
+  const [sortAsc, setSortAsc] = useState(true);
 
   const exportCsv = async () => {
     const csv = tableToCsv(value);
@@ -91,6 +96,7 @@ export function TableEditor({
                     <input
                       className={cellCls}
                       value={cell}
+                      title={cell.startsWith("=") ? evaluateFormula(value, cell) : undefined}
                       aria-label={`Row ${r + 1}, ${value.headers[c] || `column ${c + 1}`}`}
                       onChange={(e) => onChange(setCell(value, r, c, e.target.value))}
                     />
@@ -138,6 +144,29 @@ export function TableEditor({
         >
           <Download size={12} /> CSV
         </button>
+        <button
+          className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted"
+          onClick={() => onChange(sortTable(value, sortCol, sortAsc))}
+          title="Sort rows"
+        >
+          Sort
+        </button>
+        <select className="rounded-md border border-border px-1 py-1 text-xs" value={sortCol} onChange={(e) => setSortCol(Number(e.target.value))}>
+          {value.headers.map((h, i) => <option key={i} value={i}>{h || `Col ${i + 1}`}</option>)}
+        </select>
+        <button className="rounded-md border border-border px-1 py-1 text-xs" onClick={() => setSortAsc((v) => !v)}>{sortAsc ? "↑" : "↓"}</button>
+        <label className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs hover:bg-muted cursor-pointer">
+          Import CSV
+          <input type="file" accept=".csv,text/csv" className="hidden" onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const text = await file.text();
+            const parsed = parseCsv(text);
+            if (!parsed.headers.length) return;
+            onChange({ ...value, headers: parsed.headers, rows: parsed.rows.length ? parsed.rows : [[]] });
+            e.target.value = "";
+          }} />
+        </label>
         {exportMsg && <span className="text-xs text-muted-foreground">{exportMsg}</span>}
       </div>
     </div>
