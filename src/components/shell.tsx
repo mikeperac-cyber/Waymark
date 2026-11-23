@@ -89,6 +89,12 @@ function TitleBar() {
     collapsed: <ChevronRight className="h-4 w-4" />,
     hidden: <ChevronLeft className="h-4 w-4" />,
   };
+  // The buttons are block-level, so the icon would sit at the left edge of
+  // each 40px hit area. Centre it so glyph, hover highlight and click target
+  // line up.
+  const windowBtn =
+    "app-no-drag inline-flex h-full w-10 shrink-0 items-center justify-center text-sidebar-muted transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring";
+  const windowBtnHover = "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
 
   return (
     <div className="flex h-10 shrink-0 select-none items-center justify-between border-b border-sidebar-border bg-sidebar pl-3 text-sidebar-foreground">
@@ -103,7 +109,7 @@ function TitleBar() {
         <button
           type="button"
           onClick={() => toggleSidebarMode()}
-          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          className={`${windowBtn} ${windowBtnHover}`}
           title={sidebarLabels[sidebarMode]}
           aria-label={sidebarLabels[sidebarMode]}
         >
@@ -112,7 +118,7 @@ function TitleBar() {
         <button
           type="button"
           onClick={() => b.minimize()}
-          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          className={`${windowBtn} ${windowBtnHover}`}
           title="Minimize"
           aria-label="Minimize Waymark"
         >
@@ -121,7 +127,7 @@ function TitleBar() {
         <button
           type="button"
           onClick={() => b.maximizeToggle()}
-          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sidebar-ring"
+          className={`${windowBtn} ${windowBtnHover}`}
           title={maximized ? "Restore" : "Maximize"}
           aria-label={maximized ? "Restore Waymark" : "Maximize Waymark"}
         >
@@ -130,7 +136,7 @@ function TitleBar() {
         <button
           type="button"
           onClick={() => b.close()}
-          className="app-no-drag h-full w-10 shrink-0 text-sidebar-muted transition-colors hover:bg-destructive hover:text-destructive-foreground focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-destructive"
+          className={`${windowBtn} hover:bg-destructive hover:text-destructive-foreground focus-visible:ring-destructive`}
           title={closeToTray ? "Hide Waymark to the system tray" : "Close Waymark"}
           aria-label={closeToTray ? "Hide Waymark to the system tray" : "Close Waymark"}
         >
