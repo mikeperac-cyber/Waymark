@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { BarChart3, CheckCircle2, Clock, Activity, Link2, StickyNote, FileText, Bell } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { useStore } from "@/lib/store";
@@ -9,6 +9,7 @@ import { today, addDays, compareDates, formatDate } from "@/lib/dates";
 export function ReviewPage() {
   const navigate = useNavigate();
   const data = useStore((s) => s.data);
+  const [rangeDays, setRangeDays] = useState(28);
   const weekAgo = addDays(today(), -6);
 
   const weekTasks = data.tasks.filter(
@@ -57,6 +58,37 @@ export function ReviewPage() {
     (acc, s) => (s.status === "complete" ? acc + s.elapsedSeconds / 60 : acc),
     0,
   );
+
+  const chartDays = useMemo(() => {
+    const days: string[] = [];
+    for (let i = rangeDays - 1; i >= 0; i--) days.push(addDays(today(), -i));
+    return days;
+  }, [rangeDays]);
+
+  const tasksByDay = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of chartDays) m.set(d, 0);
+    for (const t of data.tasks) {
+      if (!t.completedAt) continue;
+      const day = t.completedAt.slice(0, 10);
+      if (m.has(day)) m.set(day, (m.get(day) ?? 0) + 1);
+    }
+    return chartDays.map((d) => ({ day: d, value: m.get(d) ?? 0 }));
+  }, [data.tasks, chartDays]);
+
+  const focusByDay = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const d of chartDays) m.set(d, 0);
+    for (const s of data.focusSessions) {
+      if (s.status !== "complete" || !s.completedAt) continue;
+      const day = s.completedAt.slice(0, 10);
+      if (m.has(day)) m.set(day, (m.get(day) ?? 0) + Math.round(s.elapsedSeconds / 60));
+    }
+    return chartDays.map((d) => ({ day: d, value: m.get(d) ?? 0 }));
+  }, [data.focusSessions, chartDays]);
+
+  const maxTasks = Math.max(1, ...tasksByDay.map((d) => d.value));
+  const maxFocus = Math.max(1, ...focusByDay.map((d) => d.value));
 
   const stat = (
     icon: React.ReactNode,
@@ -109,6 +141,41 @@ export function ReviewPage() {
           "bg-section-write-soft/20 border-section-write/30 text-section-write",
         )}
       </div>
+
+      {/* Charts */}
+      <Panel title="Trends" hue="plan" icon={<BarChart3 className="h-4 w-4" />} bodyClassName="p-4">
+        <div className="mb-3 flex items-center gap-2">
+          <span className="text-xs text-muted-foreground">Range</span>
+          <select className="rounded-md border border-border bg-card px-2 py-1 text-xs" value={rangeDays} onChange={(e) => setRangeDays(Number(e.target.value))}>
+            <option value={7}>7 days</option>
+            <option value={28}>28 days</option>
+            <option value={56}>8 weeks</option>
+            <option value={84}>12 weeks</option>
+          </select>
+        </div>
+        <div className="grid gap-6 md:grid-cols-2">
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Tasks completed</p>
+            <svg viewBox="0 0 400 120" className="w-full h-24" preserveAspectRatio="none">
+              {tasksByDay.map((d, i) => {
+                const barW = 400 / tasksByDay.length;
+                const h = (d.value / maxTasks) * 100;
+                return <rect key={d.day} x={i * barW + 1} y={120 - h} width={Math.max(1, barW - 2)} height={h} className="fill-success" rx="2" />;
+              })}
+            </svg>
+          </div>
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">Focus minutes</p>
+            <svg viewBox="0 0 400 120" className="w-full h-24" preserveAspectRatio="none">
+              {focusByDay.map((d, i) => {
+                const barW = 400 / focusByDay.length;
+                const h = (d.value / maxFocus) * 100;
+                return <rect key={d.day} x={i * barW + 1} y={120 - h} width={Math.max(1, barW - 2)} height={h} className="fill-section-plan" rx="2" />;
+              })}
+            </svg>
+          </div>
+        </div>
+      </Panel>
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Upcoming & overdue */}
