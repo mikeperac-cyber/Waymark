@@ -7,12 +7,32 @@ import rcedit from "rcedit";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
-const winDir = path.join(rootDir, "Waymark-win32-x64");
-const resourcesDir = path.join(winDir, "resources");
-const localesDir = path.join(winDir, "locales");
+const rootWinDir = path.join(rootDir, "Waymark-win32-x64");
+const unpackedWinDir = path.join(rootDir, "release", "win-unpacked");
+
+function resolveWinDir() {
+  if (fs.existsSync(path.join(rootWinDir, "Waymark.exe"))) return rootWinDir;
+  if (fs.existsSync(path.join(unpackedWinDir, "Waymark.exe"))) return unpackedWinDir;
+  return null;
+}
+
+let winDir = rootWinDir;
 const stageDir = path.join(rootDir, "release", ".asar-stage");
 
 async function main() {
+  const resolvedWinDir = resolveWinDir();
+  if (!resolvedWinDir) {
+    console.error(
+      `Unpacked Electron app not found. Run 'bun run desktop:dist' (produces release/win-unpacked) or create Waymark-win32-x64/ by other means, then re-run 'bun run desktop:package'.`,
+    );
+    process.exit(1);
+  }
+  winDir = resolvedWinDir;
+  const resourcesDir = path.join(winDir, "resources");
+  const localesDir = path.join(winDir, "locales");
+  const winDirLabel = path.relative(rootDir, winDir).replace(/\\/g, "/");
+  console.log(`Using unpacked app at ${winDirLabel}/`);
+
   console.log("1. Building optimized renderer (dist-electron)...");
   execSync("bun run desktop:build", { cwd: rootDir, stdio: "inherit" });
 
@@ -27,6 +47,8 @@ async function main() {
     recursive: true,
   });
 
+  // NOTE: this version must be kept in sync with package.json "version" and the
+  // rcedit "file-version"/"product-version" below when cutting a release.
   const appPkg = {
     name: "waymark",
     productName: "Waymark",
@@ -89,7 +111,7 @@ async function main() {
 
   console.log("6. Building standalone portable .exe & installer .exe...");
   execSync(
-    'bunx electron-builder --win portable nsis --x64 --prepackaged "Waymark-win32-x64"',
+    `bunx electron-builder --win portable nsis --x64 --prepackaged "${winDirLabel}"`,
     { cwd: rootDir, stdio: "inherit" },
   );
 
