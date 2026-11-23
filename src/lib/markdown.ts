@@ -8,6 +8,15 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+function safeHref(raw: string): string | null {
+  const target = raw.trim();
+  if (!target) return null;
+  if (/^(?:https?:|mailto:|ftp:)/i.test(target)) return target;
+  if (/^[#/.]/.test(target)) return target;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return null; // unknown scheme (javascript:, data:, vbscript:…)
+  return target; // relative URL without a scheme
+}
+
 function inlineMarkdown(s: string): string {
   return s
     // bold
@@ -18,8 +27,14 @@ function inlineMarkdown(s: string): string {
     .replace(/_(.+?)_/g, "<em>$1</em>")
     // inline code
     .replace(/`([^`]+)`/g, '<code class="rounded bg-muted px-1 py-0.5 text-[0.85em]">$1</code>')
-    // links
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" class="text-primary underline" target="_blank" rel="noopener">$1</a>')
+    // wiki links [[Note Title]]
+    .replace(/\[\[([^\]]+)\]\]/g, '<span class="text-primary font-medium">[[$1]]</span>')
+    // links (only web/mail/relative targets; anything else renders as plain text)
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (whole, label: string, href: string) => {
+      const safe = safeHref(href);
+      if (safe === null) return whole;
+      return `<a href="${safe}" class="text-primary underline" target="_blank" rel="noopener">${label}</a>`;
+    })
     // line break
     .replace(/  $/gm, "<br/>");
 }
