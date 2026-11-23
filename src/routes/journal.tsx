@@ -86,6 +86,8 @@ export function JournalPage() {
       <button
         type="button"
         onClick={() => setDraft({ ...draft, mood: m })}
+        aria-pressed={active}
+        aria-label={MOODS.find((x) => x.value === m)!.label}
         className={cn(
           "flex flex-col items-center gap-1 px-3 py-2 rounded-lg border transition-colors",
           active
@@ -94,7 +96,7 @@ export function JournalPage() {
         )}
       >
         <span className="text-lg">{MOODS.find((x) => x.value === m)!.icon}</span>
-        <span className="text-xs font-medium">{m}</span>
+        <span className="text-xs font-medium">{MOODS.find((x) => x.value === m)!.label}</span>
       </button>
     );
   };
@@ -113,6 +115,7 @@ export function JournalPage() {
               className={btnGhost}
               onClick={() => setDate(prevDate)}
               disabled={compareDates(prevDate, today()) > 0}
+              aria-label="Previous day"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -125,6 +128,8 @@ export function JournalPage() {
             <button
               className={btnGhost}
               onClick={() => setDate(nextDate)}
+              disabled={compareDates(nextDate, today()) > 0}
+              aria-label="Next day"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
