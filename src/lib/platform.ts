@@ -17,12 +17,38 @@ export interface PickedFile {
 
 export type SaveTextResult = "saved" | "cancelled" | "failed";
 
+/** workspace:read contract: ok+value distinguishes "no data yet" from failure. */
+export type ReadWorkspaceResult =
+  | { ok: true; value: string | null }
+  | { ok: false; reason: string };
+
+/** Workspace/backup write contract. */
+export type WriteResult = { ok: boolean; reason?: string; coalesced?: boolean };
+
+export function normalizeWriteResult(v: unknown): WriteResult {
+  if (typeof v === "boolean") return { ok: v };
+  if (v && typeof v === "object" && typeof (v as WriteResult).ok === "boolean") return v as WriteResult;
+  return { ok: false };
+}
+
+/** Tolerates both the old boolean and the new object read contract. */
+export function normalizeReadResult(v: unknown): ReadWorkspaceResult {
+  if (v === undefined || v === null) return { ok: true, value: null };
+  if (typeof v === "string") return { ok: true, value: v };
+  if (typeof v === "object") {
+    const r = v as ReadWorkspaceResult;
+    if (r.ok === true) return { ok: true, value: typeof r.value === "string" ? r.value : null };
+    return { ok: false, reason: typeof r.reason === "string" ? r.reason : "io-error" };
+  }
+  return { ok: true, value: null };
+}
+
 export interface WaymarkBridge {
   isElectron: true;
-  readWorkspace: () => string | null;
-  writeWorkspace: (value: string) => boolean;
-  writeWorkspaceAsync?: (value: string) => Promise<boolean>;
-  writeBackup?: (value: string) => Promise<boolean>;
+  readWorkspace: () => ReadWorkspaceResult | string | null;
+  writeWorkspace: (value: string) => WriteResult | boolean;
+  writeWorkspaceAsync?: (value: string) => Promise<WriteResult | boolean>;
+  writeBackup?: (value: string) => Promise<WriteResult | boolean>;
   listBackups?: () => Promise<BackupEntry[]>;
   readBackup?: (name: string) => Promise<string | null>;
   showQuickCapture?: () => Promise<boolean>;

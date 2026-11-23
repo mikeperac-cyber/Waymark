@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { toast } from "sonner";
-import { bridge } from "./platform";
+import { bridge, normalizeReadResult, normalizeWriteResult } from "./platform";
 import type {
   WorkspaceData,
   LinkItem,
@@ -19,11 +19,12 @@ import type {
   FocusSession,
   JournalEntry,
   ToolComparison,
+  Habit,
   ID,
 } from "./types";
 import { COLLECTION, DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
 import { uid, nowIso } from "./id";
-import { addDays, today, compareDates } from "./dates";
+import { addDays, today, compareDates, localDate } from "./dates";
 import { emptySearchQuery, runUnifiedSearch } from "./search";
 import { downloadTextFile, parseBackup, serializeWorkspace } from "./backup";
 import { tableToCsv } from "./tables";
@@ -64,6 +65,8 @@ export function normalizeTask(t: Task): Task {
     subtasks: (t.subtasks ?? []).map(normalizeTask),
     dependencies: t.dependencies ?? [],
     recurrence: t.recurrence ?? "none",
+    recurrenceGroupId: t.recurrenceGroupId ?? null,
+    timeSpentMinutes: Number.isFinite(t.timeSpentMinutes) ? t.timeSpentMinutes! : 0,
   };
 }
 
@@ -79,18 +82,91 @@ export function normalizeDoc(d: Doc): Doc {
   };
 }
 
+const PARENT_TYPES = ["tool", "link", "task", "doc"] as const;
+
+function normalizeParent(p: ParentRef | null | undefined): ParentRef | null {
+  return p && typeof p === "object" && PARENT_TYPES.includes(p.type as (typeof PARENT_TYPES)[number]) && typeof p.id === "string"
+    ? { type: p.type, id: p.id }
+    : null;
+}
+
+const LINK_STATUSES = ["inbox", "active", "reference", "done"];
+const TOOL_STATUSES = ["idea", "evaluating", "adopting", "active", "paused", "retired"];
+const TASK_STATUSES = ["todo", "doing", "done"];
+const PRIORITIES = ["low", "medium", "high", "urgent"];
+const REPEATS = ["none", "daily", "weekdays", "weekly", "monthly"];
+
+export function normalizeLink(l: LinkItem): LinkItem {
+  return {
+    ...l,
+    tags: l.tags ?? [],
+    toolIds: l.toolIds ?? [],
+    visits: Number.isFinite(l.visits) && l.visits >= 0 ? l.visits : 0,
+    lastVisitedAt: l.lastVisitedAt ?? null,
+    status: LINK_STATUSES.includes(l.status) ? l.status : "inbox",
+    favorite: Boolean(l.favorite),
+  };
+}
+
+export function normalizeTool(t: Tool): Tool {
+  return {
+    ...t,
+    tags: t.tags ?? [],
+    steps: (t.steps ?? []).filter((s) => s && typeof s === "object"),
+    status: TOOL_STATUSES.includes(t.status) ? t.status : "idea",
+    rating: Number.isFinite(t.rating) ? Math.max(0, Math.min(5, t.rating)) : 0,
+  };
+}
+
+export function normalizeNote(n: Note): Note {
+  return { ...n, tags: n.tags ?? [], parent: normalizeParent(n.parent), pinned: Boolean(n.pinned) };
+}
+
+export function normalizeReminder(r: Reminder): Reminder {
+  return {
+    ...r,
+    parent: normalizeParent(r.parent),
+    repeat: REPEATS.includes(r.repeat) ? r.repeat : "none",
+    done: Boolean(r.done),
+    lastFiredAt: r.lastFiredAt ?? null,
+    firedCount: Number.isFinite(r.firedCount) && r.firedCount >= 0 ? r.firedCount : 0,
+  };
+}
+
+function normalizeTaskDeep(t: Task): Task {
+  return {
+    ...normalizeTask(t),
+    parent: normalizeParent(t.parent),
+    dependencies: (t.dependencies ?? []).filter(
+      (p) => p && typeof p === "object" && typeof p.id === "string" && PARENT_TYPES.includes(p.type as (typeof PARENT_TYPES)[number]),
+    ),
+    subtasks: (t.subtasks ?? []).filter((s) => s && typeof s === "object").map(normalizeTaskDeep),
+        priority: PRIORITIES.includes(t.priority) ? t.priority : "medium",
+    status: TASK_STATUSES.includes(t.status) ? t.status : "todo",
+    dueDate: typeof t.dueDate === "string" ? t.dueDate : null,
+    recurrenceGroupId: typeof t.recurrenceGroupId === "string" ? t.recurrenceGroupId : null,
+    timeSpentMinutes: typeof t.timeSpentMinutes === "number" && Number.isFinite(t.timeSpentMinutes) && t.timeSpentMinutes >= 0 ? t.timeSpentMinutes : 0,
+  };
+}
+
 export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
   return {
     ...data,
-    tasks: data.tasks.map(normalizeTask),
+    links: (data.links ?? []).map(normalizeLink),
+    tools: (data.tools ?? []).map(normalizeTool),
+    notes: (data.notes ?? []).map(normalizeNote),
+    reminders: (data.reminders ?? []).map(normalizeReminder),
+    tasks: (data.tasks ?? []).map(normalizeTaskDeep),
     docs: (data.docs ?? []).map(normalizeDoc),
-    focusSessions: data.focusSessions ?? [],
+        focusSessions: data.focusSessions ?? [],
     journalEntries: data.journalEntries ?? [],
     toolComparisons: data.toolComparisons ?? [],
+    habits: data.habits ?? [],
     settings: {
       ...DEFAULT_SETTINGS,
       ...data.settings,
       premium: { ...DEFAULT_PREMIUM_SETTINGS, ...data.settings?.premium },
+      tagColors: { ...DEFAULT_SETTINGS.tagColors, ...(data.settings?.tagColors ?? {}) },
     },
   };
 }
@@ -98,7 +174,23 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
 function loadWorkspace(): { data: WorkspaceData; error: string | null } {
   try {
     const desktop = bridge();
-    const raw = desktop ? desktop.readWorkspace() : (globalThis as any).localStorage.getItem(STORAGE_KEY);
+    if (desktop) {
+      const res = normalizeReadResult(desktop.readWorkspace());
+      if (!res.ok) {
+        // The file may exist and hold real data but could not be read
+        // (locked, permissions, disk glitch). Treat it like a corrupt save:
+        // block persistence so the next mutation cannot overwrite it.
+        persistenceBlocked = true;
+        return {
+          data: emptyWorkspace(),
+          error:
+            "Waymark could not read your saved workspace (the file may be locked or unreadable). Nothing has been written to it. Close other programs using the file and restart Waymark, or restore from a snapshot.",
+        };
+      }
+      if (!res.value) return { data: emptyWorkspace(), error: null };
+      return { data: normalizeWorkspace(parseBackup(res.value)), error: null };
+    }
+    const raw = (globalThis as any).localStorage.getItem(STORAGE_KEY);
     if (!raw) return { data: emptyWorkspace(), error: null };
     return { data: normalizeWorkspace(parseBackup(raw)), error: null };
   } catch (e) {
@@ -108,6 +200,28 @@ function loadWorkspace(): { data: WorkspaceData; error: string | null } {
     const message = e instanceof Error ? e.message : "The saved workspace could not be read.";
     return { data: emptyWorkspace(), error: message };
   }
+}
+
+function handleWriteResult(res: unknown): void {
+  const r = normalizeWriteResult(res);
+  if (r.ok) {
+    saveFailureShown = false;
+    return;
+  }
+  if (r.reason === "invalid-payload") {
+    // The app itself built a payload the store layer refuses to write —
+    // retrying the same data every 5 s can never succeed, so stop the loop
+    // and say something true instead of "check disk space".
+    if (!saveFailureShown) {
+      saveFailureShown = true;
+      toast.error("Waymark rejected a workspace save as invalid.", {
+        description:
+          "Your data stays in memory. Export a JSON backup from Settings now, then restart Waymark.",
+      });
+    }
+    return;
+  }
+  reportSaveFailure();
 }
 
 function reportSaveFailure(): void {
@@ -137,8 +251,7 @@ export function flushPendingPersistence(): void {
     const desktop = bridge();
     const json = JSON.stringify(data);
     if (desktop) {
-      if (desktop.writeWorkspace(json)) saveFailureShown = false;
-      else reportSaveFailure();
+      handleWriteResult(desktop.writeWorkspace(json));
     } else {
       (globalThis as any).localStorage.setItem(STORAGE_KEY, json);
       saveFailureShown = false;
@@ -168,16 +281,12 @@ function persist(data: WorkspaceData): void {
           if (snapshot && desktop.writeWorkspaceAsync) {
             desktop
               .writeWorkspaceAsync(JSON.stringify(snapshot))
-              .then((ok) => {
-                if (ok) saveFailureShown = false;
-                else reportSaveFailure();
-              })
+              .then(handleWriteResult)
               .catch(() => reportSaveFailure());
           }
         }, DEBOUNCE_WRITE_MS);
       } else {
-        if (desktop.writeWorkspace(JSON.stringify(data))) saveFailureShown = false;
-        else reportSaveFailure();
+        handleWriteResult(desktop.writeWorkspace(JSON.stringify(data)));
       }
     } else {
       (globalThis as any).localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -362,12 +471,16 @@ export const useStore = create<StoreState>((set, get) => {
 
     dismissLoadError: () => {
       persistenceBlocked = false;
-      const data = get().data;
-      set({ loadError: null });
-      persist(data);
+      saveFailureShown = false;
+      // Choosing to start fresh discards the in-memory session built while
+      // persistence was blocked, so edits made during the block cannot leak
+      // to disk once writes are unblocked (undo still keeps them).
+      const blockedData = get().data;
+      set({ loadError: null, data: emptyWorkspace(), undoStack: [...get().undoStack.slice(-UNDO_LIMIT + 1), blockedData] });
+      persist(emptyWorkspace());
     },
 
-    replaceAll: (data) => commit(() => data),
+    replaceAll: (data) => commit(() => normalizeWorkspace(data)),
 
     undo: () => {
       const { undoStack } = get();
@@ -678,7 +791,12 @@ export const useStore = create<StoreState>((set, get) => {
         }
         const detach = (p: ParentRef | null): ParentRef | null =>
           p && p.type === type && idSet.has(p.id) ? null : p;
-        next.tasks = next.tasks.map((t) => ({ ...t, parent: detach(t.parent) })) as Task[];
+        const dropDep = (d: ParentRef): boolean => !(d.type === type && idSet.has(d.id));
+        next.tasks = next.tasks.map((t) => ({
+          ...t,
+          parent: detach(t.parent),
+          dependencies: type === "task" ? t.dependencies.filter(dropDep) : t.dependencies,
+        })) as Task[];
         next.notes = next.notes.map((n) => ({ ...n, parent: detach(n.parent) })) as Note[];
         next.reminders = next.reminders.map((r) => ({ ...r, parent: detach(r.parent) })) as Reminder[];
         next.docs = next.docs.map((doc) => ({ ...doc, parent: detach(doc.parent) })) as Doc[];
@@ -731,10 +849,12 @@ export const useStore = create<StoreState>((set, get) => {
       })),
 
     toggleTaskDependency: (taskId, depId, enabled) => {
+      if (enabled && (taskId === depId || get().data.tasks.find((t) => t.id === taskId)?.dependencies.some((d) => d.id === depId))) {
+        return;
+      }
       const ref: ParentRef = { type: "task", id: depId };
       const toggle = (task: Task): Task => {
         if (task.id !== taskId) return task;
-        const depIdSet = new Set(task.dependencies.map((d) => d.id));
         const deps = enabled
           ? [...task.dependencies, ref]
           : task.dependencies.filter((d) => d.id !== depId);

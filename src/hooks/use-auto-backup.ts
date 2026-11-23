@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useStore } from "@/lib/store";
 import { serializeWorkspace } from "@/lib/backup";
-import { bridge } from "@/lib/platform";
+import { bridge, normalizeWriteResult } from "@/lib/platform";
 
 const BACKUP_DEBOUNCE_MS = 30_000;
 const BACKUP_MAX_WAIT_MS = 120_000;
@@ -37,7 +37,7 @@ export function useAutoBackup(): void {
         firstDirtyAt.current = null;
         return;
       }
-      const ok = await writeBackup(json);
+      const ok = normalizeWriteResult(await writeBackup(json)).ok;
       if (cancelled) return;
       if (ok) {
         lastWritten.current = json;

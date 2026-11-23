@@ -3,6 +3,26 @@ const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 
+// Bounded diagnostic log: stderr plus a file under userData (no console is
+// attached when the packaged portable .exe is launched from a shortcut).
+function logError(message) {
+  console.error(message);
+  try {
+    const logPath = path.join(app.getPath("userData"), "waymark.log");
+    try {
+      if (fs.existsSync(logPath) && fs.statSync(logPath).size > 512 * 1024) fs.truncateSync(logPath, 0);
+    } catch {}
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${message}\n`, "utf8");
+  } catch {}
+}
+
+process.on("uncaughtException", (err) => {
+  logError(`[waymark] uncaught exception: ${err && err.message} ${err && err.stack}`);
+});
+process.on("unhandledRejection", (reason) => {
+  logError(`[waymark] unhandled rejection: ${reason}`);
+});
+
 let clipboardTimer = null;
 let lastClipboardText = "";
 
@@ -67,6 +87,11 @@ function writeWorkspaceSync(dataPath, value) {
   let tmpPath = null;
   try {
     validateWorkspaceJson(value);
+  } catch (err) {
+    logError(`[waymark] workspace write rejected (invalid payload): ${err && err.message}`);
+    return { ok: false, reason: "invalid-payload" };
+  }
+  try {
     fs.mkdirSync(path.dirname(dataPath), { recursive: true });
     tmpPath = tmpPathFor(dataPath);
     const fd = fs.openSync(tmpPath, "w");
@@ -87,27 +112,29 @@ function writeWorkspaceSync(dataPath, value) {
     latestPersistedPayload = value;
     // Invalidate any in-flight async write carrying an older payload.
     latestQueuedPayload = value;
-    return true;
-  } catch {
+    return { ok: true };
+  } catch (err) {
     if (tmpPath) {
       try {
         fs.unlinkSync(tmpPath);
       } catch {}
     }
-    return false;
+    logError(`[waymark] workspace write failed: ${err && err.message} ${err && err.code} ${dataPath}`);
+    return { ok: false, reason: "io-error" };
   }
 }
 
 function queueWorkspaceWrite(dataPath, value) {
   try {
     validateWorkspaceJson(value);
-  } catch {
-    return Promise.resolve(false);
+  } catch (err) {
+    logError(`[waymark] async workspace write rejected (invalid payload): ${err && err.message}`);
+    return Promise.resolve({ ok: false, reason: "invalid-payload" });
   }
   latestQueuedPayload = value;
   writeChain = writeChain.then(async () => {
     // Coalesce intermediate writes if a newer payload arrived while waiting
-    if (latestQueuedPayload !== value) return true;
+    if (latestQueuedPayload !== value) return { ok: true, coalesced: true };
     let tmpPath = null;
     try {
       await fsp.mkdir(path.dirname(dataPath), { recursive: true });
@@ -122,7 +149,7 @@ function queueWorkspaceWrite(dataPath, value) {
       // A sync flush (e.g. beforeunload) may have written newer data meanwhile.
       if (latestQueuedPayload !== value) {
         await fsp.unlink(tmpPath).catch(() => {});
-        return true;
+        return { ok: true, coalesced: true };
       }
       try {
         await fsp.rename(tmpPath, dataPath);
@@ -131,10 +158,11 @@ function queueWorkspaceWrite(dataPath, value) {
         await fsp.unlink(tmpPath).catch(() => {});
       }
       latestPersistedPayload = value;
-      return true;
-    } catch {
+      return { ok: true };
+    } catch (err) {
       if (tmpPath) await fsp.unlink(tmpPath).catch(() => {});
-      return false;
+      logError(`[waymark] async workspace write failed: ${err && err.message} ${err && err.code} ${dataPath}`);
+      return { ok: false, reason: "io-error" };
     }
   });
   return writeChain;
@@ -189,10 +217,22 @@ if (!app.requestSingleInstanceLock()) {
     const statePath = path.join(userDataDir, "window-state.json");
 
     ipcMain.on("workspace:read", (event) => {
+      if (latestPersistedPayload !== null) {
+        event.returnValue = { ok: true, value: latestPersistedPayload };
+        return;
+      }
       try {
-        event.returnValue = latestPersistedPayload ?? fs.readFileSync(dataPath, "utf8");
-      } catch {
-        event.returnValue = null;
+        event.returnValue = { ok: true, value: fs.readFileSync(dataPath, "utf8") };
+      } catch (err) {
+        if (err && err.code === "ENOENT") {
+          // Genuinely no data yet (first run) — distinct from a read failure.
+          event.returnValue = { ok: true, value: null };
+        } else {
+          // EACCES/EBUSY/EPERM etc: the renderer must NOT treat this as
+          // "empty workspace" and overwrite the user's file.
+          logError(`[waymark] workspace read failed: ${err && err.message} ${err && err.code}`);
+          event.returnValue = { ok: false, reason: "io-error" };
+        }
       }
     });
 
@@ -246,10 +286,19 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("backup:write", (_event, value) => {
       try {
         validateWorkspaceJson(value);
-      } catch {
-        return false;
+      } catch (err) {
+        logError(`[waymark] backup rejected invalid payload: ${err && err.message}`);
+        return { ok: false, reason: "invalid-payload" };
       }
-      backupChain = backupChain.then(() => writeBackup(value)).catch(() => false);
+      backupChain = backupChain
+        .then(async (v) => {
+          await writeBackup(value);
+          return { ok: true };
+        })
+        .catch((err) => {
+          logError(`[waymark] backup write failed: ${err && err.message} ${err && err.code} ${backupsDir}`);
+          return { ok: false, reason: "io-error" };
+        });
       return backupChain;
     });
 
@@ -402,6 +451,17 @@ if (!app.requestSingleInstanceLock()) {
 
     const initialState = loadWindowState(statePath);
 
+    // Apply persisted tray/launch-at-login preferences before the first window
+    // exists, so a close click in the first frames already behaves correctly.
+    let startupSettings = null;
+    try {
+      const parsedStartup = JSON.parse(fs.readFileSync(dataPath, "utf8"));
+      startupSettings = (parsedStartup && parsedStartup.settings) || null;
+    } catch {}
+    if (startupSettings && typeof startupSettings.closeToTray === "boolean") {
+      closeToTray = startupSettings.closeToTray;
+    }
+
     window = new BrowserWindow({
       width: initialState.width,
       height: initialState.height,
@@ -508,13 +568,31 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     ipcMain.on("settings:login", (_event, enabled) => {
-      if (process.platform === "win32") {
-        app.setLoginItemSettings({
-          openAtLogin: Boolean(enabled),
-          path: process.execPath,
-        });
-      }
+      setLoginItem(Boolean(enabled));
     });
+
+    function setLoginItem(enabled) {
+      if (process.platform !== "win32") return;
+      try {
+        // Always pass the current execPath: a portable .exe that moved drives
+        // would otherwise keep a stale (or missing) OS login entry.
+        app.setLoginItemSettings({ openAtLogin: enabled, path: process.execPath });
+      } catch (err) {
+        logError(`[waymark] setLoginItemSettings failed: ${err && err.message}`);
+      }
+    }
+
+    // Day-1 reconciliation: correct a stale/missing OS login entry left behind
+    // when the executable moved, without waiting for the user to re-toggle it.
+    if (startupSettings && typeof startupSettings.launchAtLogin === "boolean") {
+      try {
+        if (app.getLoginItemSettings().openAtLogin !== startupSettings.launchAtLogin) {
+          setLoginItem(startupSettings.launchAtLogin);
+        }
+      } catch (err) {
+        logError(`[waymark] startup login-item reconcile failed: ${err && err.message}`);
+      }
+    }
 
     try {
       const trayIconPath =

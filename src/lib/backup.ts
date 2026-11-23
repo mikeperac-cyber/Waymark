@@ -1,7 +1,26 @@
-import type { WorkspaceData } from "./types";
+import type { WorkspaceData, LinkItem, Tool, Task, Note, Reminder, Doc, FocusSession, JournalEntry, ToolComparison, Habit } from "./types";
 import { DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
 
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === "object" && !Array.isArray(v);
+}
+
+// Element-level shape guards: malformed entries are dropped here so they can
+// never throw inside React render later (store.ts normalizers assume objects).
+function guardList<T>(list: unknown, isValid: (v: Record<string, unknown>) => boolean): T[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((v) => isObj(v) && isValid(v)) as T[];
+}
+
+const hasId = (v: Record<string, unknown>) => typeof v["id"] === "string";
+const validLink = (v: Record<string, unknown>) => hasId(v) && typeof v["url"] === "string";
+const validTool = hasId;
+const validTitle = (v: Record<string, unknown>) => hasId(v) && typeof v["title"] === "string";
+const validReminder = (v: Record<string, unknown>) => hasId(v) && typeof v["remindAt"] === "string";
+const validDoc = hasId;
+const validHabit = hasId;
 
 export function serializeWorkspace(data: WorkspaceData): string {
   return JSON.stringify({ app: "waymark", exportedAt: new Date().toISOString(), data }, null, 2);
@@ -18,6 +37,12 @@ export function parseBackup(text: string): WorkspaceData {
   const data = (raw as { data?: unknown })?.data ?? raw;
   const w = data as Partial<WorkspaceData>;
   if (!w || typeof w !== "object") throw new Error("That file does not look like a Waymark backup.");
+  // Version gate: a file written by a newer build may carry fields this build
+  // cannot represent; refuse it instead of coercing it down to v1.
+  const fileVersion = typeof w.version === "number" ? w.version : 0;
+  if (fileVersion > BACKUP_VERSION) {
+    throw new Error("This file was saved by a newer version of Waymark. Update Waymark before opening it.");
+  }
   for (const key of [
     "links",
     "tools",
@@ -28,25 +53,47 @@ export function parseBackup(text: string): WorkspaceData {
     if (!Array.isArray(w[key]))
       throw new Error(`The backup is missing its ${key} list.`);
   }
+  const links = guardList<LinkItem>(w.links, validLink);
+  const tools = guardList<Tool>(w.tools, validTool);
+  const tasks = guardList<Task>(w.tasks, validTitle);
+  const notes = guardList<Note>(w.notes, validTitle);
+  const reminders = guardList<Reminder>(w.reminders, validReminder);
+  if (
+    links.length !== (w.links as unknown[]).length ||
+    tools.length !== (w.tools as unknown[]).length ||
+    tasks.length !== (w.tasks as unknown[]).length ||
+    notes.length !== (w.notes as unknown[]).length ||
+    reminders.length !== (w.reminders as unknown[]).length
+  ) {
+    // Reject rather than silently import a partially-malformed collection.
+    throw new Error("That file does not look like a Waymark backup.");
+  }
   return {
+    // Spread first so collections this build doesn't know about (e.g. from a
+    // newer version's workspace.json) survive load + re-persist instead of
+    // being silently dropped.
+    ...w,
     version: BACKUP_VERSION,
-    links: w.links!,
-    tools: w.tools!,
-    tasks: w.tasks!,
-    notes: w.notes!,
-    reminders: w.reminders!,
+    links,
+    tools,
+    tasks,
+    notes,
+    reminders,
     // Documents were introduced after the first backup format shipped.
     // Treat their absence as an empty collection so older backups remain valid.
-    docs: Array.isArray(w.docs) ? w.docs : [],
+    docs: guardList<Doc>(w.docs, validDoc),
     settings: {
       ...DEFAULT_SETTINGS,
       ...(w.settings ?? {}),
       premium: { ...DEFAULT_PREMIUM_SETTINGS, ...(w.settings?.premium ?? {}) },
     },
-    focusSessions: Array.isArray(w.focusSessions) ? w.focusSessions : [],
-    journalEntries: Array.isArray(w.journalEntries) ? w.journalEntries : [],
-    toolComparisons: Array.isArray(w.toolComparisons) ? w.toolComparisons : [],
-    dismissedMatches: Array.isArray(w.dismissedMatches) ? w.dismissedMatches : [],
+    focusSessions: guardList<FocusSession>(w.focusSessions, hasId),
+    journalEntries: guardList<JournalEntry>(w.journalEntries, hasId),
+        toolComparisons: guardList<ToolComparison>(w.toolComparisons, hasId),
+    habits: guardList<Habit>(w.habits, validHabit),
+    dismissedMatches: Array.isArray(w.dismissedMatches)
+      ? w.dismissedMatches.filter((k): k is string => typeof k === "string")
+      : [],
     onboarded: Boolean(w.onboarded),
   };
 }
