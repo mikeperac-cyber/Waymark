@@ -48,12 +48,12 @@ export function FocusPage() {
   const selectedTask = tasks.find((t) => t.id === selectedTaskId);
 
   const workSeconds = pomodoroWorkMinutes * 60;
-  const breakSecondsTotal = 300; // 5 min break
+  const breakSecondsTotal = useStore((s) => s.data.settings.premium.pomodoroBreakMinutes) * 60;
   const totalTarget = breakActive ? breakSecondsTotal : workSeconds;
 
   const progress =
     totalTarget > 0
-      ? Math.min(100, Math.round((focusSession?.elapsedSeconds ?? 0) / totalTarget) * 100)
+      ? Math.min(100, Math.round(((focusSession?.elapsedSeconds ?? 0) / totalTarget) * 100))
       : 0;
 
   const isRunning = focusSession?.status === "running";
@@ -88,28 +88,33 @@ export function FocusPage() {
   }, [pomodoroSound]);
 
   useEffect(() => {
-    // Reset session start ref when session state changes
+    // Re-anchor on the wall clock whenever run/pause state changes, so the
+    // timer measures real elapsed time instead of counting (throttled) ticks.
+    const baseElapsed = focusSession?.elapsedSeconds ?? 0;
     sessionStartRef.current = Date.now();
 
     if (!isRunning) return;
     timerRef.current = window.setInterval(() => {
-      tickFocusSession(1);
-      const rem = Math.max(0, totalTarget - (focusSession?.elapsedSeconds ?? 0));
-      if (rem <= 0) {
+      const wallSeconds = Math.max(0, Math.floor((Date.now() - sessionStartRef.current) / 1000));
+      const target = baseElapsed + wallSeconds;
+      const prev = useStore.getState().focusSession?.elapsedSeconds ?? 0;
+      if (target > prev) tickFocusSession(target - prev);
+      const current = useStore.getState().focusSession?.elapsedSeconds ?? target;
+      if (totalTarget > 0 && current >= totalTarget) {
         window.clearInterval(timerRef.current!);
         timerRef.current = null;
         playSound();
         completeFocusSession();
         setBreakActive(false);
         toast.success("Focus session complete!", {
-          description: `You worked for ${fmt(focusSession?.elapsedSeconds ?? 0)}`,
+          description: `You worked for ${fmt(current)}`,
         });
       }
     }, 1000);
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
     };
-  }, [isRunning, focusSession, totalTarget, tickFocusSession, completeFocusSession, playSound]);
+  }, [isRunning, focusSession?.status, totalTarget, tickFocusSession, completeFocusSession, playSound]);
 
   const start = useCallback(() => {
     if (focusSession?.status === "running") return;
@@ -220,11 +225,11 @@ export function FocusPage() {
 
         {/* Timer controls */}
         <div className="flex items-center justify-center gap-3">
-          {focusSession?.status === "idle" || focusSession?.status === "complete" ? (
+          {!focusSession || focusSession?.status === "idle" || focusSession?.status === "complete" ? (
             <button
               className={btnPrimary}
               onClick={start}
-              disabled={!focusSession || focusSession.status === "complete"}
+              disabled={focusSession?.status === "complete"}
             >
               {focusSession?.status === "complete" ? (
                 <>
