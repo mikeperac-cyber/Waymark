@@ -12,7 +12,7 @@ import {
   repointParents,
 } from "@/lib/matching";
 import { nextFire, addDays, startOfWeek } from "@/lib/dates";
-import { parseBookmarkFile } from "@/lib/bookmarks";
+import { parseBookmarkFile, exportBookmarksHtml, bookmarksToLinks } from "@/lib/bookmarks";
 import { normalizeUrl, faviconUrl } from "@/lib/url";
 import { collectTags } from "@/lib/store";
 import { parseBackup, serializeWorkspace } from "@/lib/backup";
@@ -74,6 +74,38 @@ describe("Offline personal workspace", () => {
 
   it("keeps saved addresses away from third-party favicon services", () => {
     expect(faviconUrl("https://private.example.com/secret")).toBeNull();
+  });
+
+  it("guards task dependencies against duplicates and self-references", () => {
+    const a = useStore.getState().addTask({ title: "A" });
+    const b = useStore.getState().addTask({ title: "B" });
+    useStore.getState().toggleTaskDependency(a.id, b.id, true);
+    useStore.getState().toggleTaskDependency(a.id, b.id, true);
+    useStore.getState().toggleTaskDependency(a.id, a.id, true);
+    const taskA = useStore.getState().data.tasks.find((t) => t.id === a.id)!;
+    expect(taskA.dependencies.map((d) => d.id)).toEqual([b.id]);
+    useStore.getState().toggleTaskDependency(a.id, b.id, false);
+    const cleared = useStore.getState().data.tasks.find((t) => t.id === a.id)!;
+    expect(cleared.dependencies).toHaveLength(0);
+  });
+
+  it("deduplicates URLs within a single bulk add", () => {
+    const added = useStore.getState().addLinks([
+      { url: "https://dup.example.com" },
+      { url: "https://dup.example.com" },
+      { url: "https://other.example.com" },
+    ]);
+    expect(added).toBe(2);
+    expect(useStore.getState().data.links).toHaveLength(2);
+  });
+
+  it("removes dangling dependencies when the depended task is deleted", () => {
+    const a = useStore.getState().addTask({ title: "A" });
+    const b = useStore.getState().addTask({ title: "B" });
+    useStore.getState().toggleTaskDependency(b.id, a.id, true);
+    useStore.getState().removeItems("task", [a.id]);
+    const taskB = useStore.getState().data.tasks.find((t) => t.id === b.id)!;
+    expect(taskB.dependencies).toHaveLength(0);
   });
 });
 
@@ -185,8 +217,30 @@ describe("Reminders and bookmarks", () => {
         title: "Tools & plans",
         addDate: "2024-01-01T00:00:00.000Z",
         folder: [],
+        tags: [],
       },
     ]);
+  });
+
+  it("round-trips Waymark bookmark exports (tags attribute, per-link dates, title suffix)", () => {
+    const link = useStore.getState().addLink({
+      url: "https://roundtrip.example.com/page",
+      title: "Lesson 1",
+      tags: ["esl", "grade-10"],
+    });
+    useStore.getState().updateLink(link.id, { createdAt: "2023-05-17T08:00:00.000Z" });
+    const current = useStore.getState().data.links.find((l) => l.id === link.id)!;
+    const html = exportBookmarksHtml([current]);
+    const items = parseBookmarkFile(html);
+    expect(items).toHaveLength(1);
+    const b = items[0]!;
+    expect(b.title).toBe("Lesson 1");
+    expect(b.tags).toEqual(["esl", "grade-10"]);
+    expect(b.addDate).toBe("2023-05-17T08:00:00.000Z");
+    const asLinks = bookmarksToLinks(items);
+    expect(asLinks[0]!.title).toBe("Lesson 1");
+    expect(asLinks[0]!.tags).toEqual(["esl", "grade-10"]);
+    expect(asLinks[0]!.createdAt).toBe("2023-05-17T08:00:00.000Z");
   });
 });
 
@@ -228,7 +282,10 @@ describe("Crash-safe persistence", () => {
 
     useStore.getState().dismissLoadError();
     expect(useStore.getState().loadError).toBeNull();
-    expect((globalThis as any).localStorage.getItem("waymark-data-v1")).toContain("example.com");
+    // Starting fresh discards edits made while persistence was blocked;
+    // they must not leak to disk on unblock.
+    expect((globalThis as any).localStorage.getItem("waymark-data-v1")).not.toContain("example.com");
+    expect(() => JSON.parse((globalThis as any).localStorage.getItem("waymark-data-v1"))).not.toThrow();
   });
 
   it("treats truncated JSON as corrupt instead of wiping it", () => {
@@ -363,6 +420,25 @@ describe("Export and import", () => {
       clickSpy.mockRestore();
       confirmSpy.mockRestore();
     }
+  });
+
+  it("preserves unknown top-level collections so a newer workspace.json survives load+re-export", () => {
+    const widgets = [{ id: "w1", label: "from a newer build" }];
+    const text = JSON.stringify({ ...emptyWorkspace(), widgets });
+    const parsed = parseBackup(text);
+    expect((parsed as unknown as { widgets: unknown }).widgets).toEqual(widgets);
+    const out = JSON.parse(serializeWorkspace(parsed));
+    expect(out.data.widgets).toEqual(widgets);
+  });
+
+  it("normalizeWorkspace keeps unknown keys when replacing the whole workspace", () => {
+    const base = { ...emptyWorkspace(), widgets: [{ id: "w1" }] };
+    base.tasks = [{ id: "t1", title: "legacy", status: "todo" }] as never;
+    useStore.getState().replaceAll(base as never);
+    expect((useStore.getState().data as unknown as { widgets: unknown }).widgets).toEqual([{ id: "w1" }]);    const t = useStore.getState().data.tasks[0]!;
+    expect(t.tags).toEqual([]);
+    expect(t.subtasks).toEqual([]);
+    expect(t.dependencies).toEqual([]);
   });
 
   it("labels CSV rows by type and quotes cells safely", async () => {

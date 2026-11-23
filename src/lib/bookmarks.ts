@@ -7,6 +7,8 @@ export interface ImportedBookmark {
   title: string;
   addDate: string | null;
   folder: string[];
+  /** Waymark-exported files carry tags losslessly in X-WAYMARK-TAGS. */
+  tags: string[];
 }
 
 /**
@@ -48,10 +50,36 @@ export function parseBookmarkFile(html: string): ImportedBookmark[] {
         const secs = Number(addDateRaw);
         if (Number.isFinite(secs) && secs > 0) addDate = new Date(secs * 1000).toISOString();
       }
-      out.push({ url, title: decodeEntities(inner) || url, addDate, folder: [...folderStack] });
+      const tags = parseWaymarkTags(attr(attrs, "x-waymark-tags"));
+      out.push({
+        url,
+        title: cleanWaymarkTitle(decodeEntities(inner), tags) || url,
+        addDate,
+        folder: [...folderStack],
+        tags,
+      });
     }
   }
   return out;
+}
+
+function parseWaymarkTags(raw: string | null): string[] {
+  if (!raw) return [];
+  return decodeEntities(raw)
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Older Waymark exports appended tags into the anchor title
+ * (`Title [a, b]`). Strip that suffix only when the X-WAYMARK-TAGS attribute
+ * confirms the exact suffix, so genuine bracketed titles survive.
+ */
+function cleanWaymarkTitle(title: string, tags: string[]): string {
+  if (!tags.length) return title;
+  const suffix = ` [${tags.join(", ")}]`;
+  return title.endsWith(suffix) ? title.slice(0, -suffix.length) : title;
 }
 
 function attr(attrs: string, name: string): string | null {
@@ -78,7 +106,7 @@ export function bookmarksToLinks(bookmarks: ImportedBookmark[]): LinkItem[] {
     url: b.url,
     title: b.title || b.url,
     description: b.folder.length ? `Folder: ${b.folder.join(" > ")}` : "",
-    tags: b.folder.filter(Boolean),
+    tags: b.tags.length ? [...new Set(b.tags)] : b.folder.filter(Boolean),
     status: "inbox",
     favorite: false,
     toolIds: [],
@@ -93,11 +121,14 @@ export function bookmarksToLinks(bookmarks: ImportedBookmark[]): LinkItem[] {
 /** Export Waymark links as Netscape Bookmarks HTML (importable by Chrome, Edge, Firefox). */
 export function exportBookmarksHtml(links: LinkItem[]): string {
   const active = links.filter((l) => !l.archivedAt);
-  const now = new Date().toISOString();
-  const addDate = Math.floor(new Date(now).getTime() / 1000);
 
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+  const epochOf = (iso: string | null | undefined): number => {
+    const t = iso ? new Date(iso).getTime() : NaN;
+    return Number.isFinite(t) ? Math.floor(t / 1000) : Math.floor(Date.now() / 1000);
+  };
 
   const lines: string[] = [];
   lines.push("<!DOCTYPE NETSCAPE-Bookmark-file-1>");
@@ -107,9 +138,12 @@ export function exportBookmarksHtml(links: LinkItem[]): string {
   lines.push("<DL><p>");
 
   for (const l of active) {
-    const tags = l.tags.length ? ` [${l.tags.join(", ")}]` : "";
+    const addDate = epochOf(l.createdAt);
+    const lastModified = epochOf(l.updatedAt ?? l.createdAt);
+    const tagSuffix = l.tags.length ? ` [${l.tags.join(", ")}]` : "";
+    const tagsAttr = l.tags.length ? ` X-WAYMARK-TAGS="${esc(l.tags.join(", "))}"` : "";
     lines.push(
-      `    <DT><A HREF="${esc(l.url)}" ADD_DATE="${addDate}" LAST_MODIFIED="${addDate}">${esc(l.title)}${esc(tags)}</A>`,
+      `    <DT><A HREF="${esc(l.url)}" ADD_DATE="${addDate}" LAST_MODIFIED="${lastModified}"${tagsAttr}>${esc(l.title + tagSuffix)}</A>`,
     );
     if (l.description) {
       lines.push(`    <DD>${esc(l.description)}`);

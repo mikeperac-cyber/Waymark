@@ -1,4 +1,5 @@
 import type { Priority, TaskRecurrence } from "./types";
+import { addDays, today as localToday } from "./dates";
 
 export interface ParsedCapture {
   kind: "link" | "task" | "note" | "reminder";
@@ -15,24 +16,12 @@ const MONTHS = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov
 const WEEKDAYS = ["sunday","monday","tuesday","wednesday","thursday","friday","saturday"];
 const PRIORITY_MAP: Record<string, Priority> = { low: "low", medium: "medium", med: "medium", high: "high", urgent: "urgent" };
 
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function addDays(dateStr: string, n: number): string {
-  const d = new Date(dateStr + "T00:00:00");
-  d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
-}
-
 function nextWeekday(from: string, dayName: string): string {
   const target = WEEKDAYS.indexOf(dayName.toLowerCase());
   if (target === -1) return from;
-  const d = new Date(from + "T00:00:00");
-  const cur = d.getDay();
+  const cur = new Date(`${from}T12:00:00`).getDay();
   const diff = (target - cur + 7) % 7 || 7;
-  d.setDate(d.getDate() + diff);
-  return d.toISOString().slice(0, 10);
+  return addDays(from, diff);
 }
 
 /**
@@ -46,8 +35,10 @@ function nextWeekday(from: string, dayName: string): string {
  *   http(s)://...    → forces link kind
  *   remind me / remind to → reminder kind
  *   note: / note that → note kind
+ *
+ * `referenceDate` (YYYY-MM-DD) overrides the "today" anchor; defaults to the local calendar date.
  */
-export function parseQuickCapture(input: string): ParsedCapture {
+export function parseQuickCapture(input: string, referenceDate?: string): ParsedCapture {
   let text = input.trim();
   const tags: string[] = [];
   let priority: Priority | undefined;
@@ -85,7 +76,7 @@ export function parseQuickCapture(input: string): ParsedCapture {
   }
 
   // Extract date expressions
-  const today = todayStr();
+  const today = referenceDate ?? localToday();
   if (/\btoday\b/i.test(text)) {
     dueDate = today;
     text = text.replace(/\btoday\b/gi, "").trim();
