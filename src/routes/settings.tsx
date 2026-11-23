@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Download, Upload, Bell, RefreshCw, Calendar, Monitor, Smartphone } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Download, Upload, Bell, RefreshCw, Calendar, Monitor, Smartphone, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { WorkspaceData } from "@/lib/types";
@@ -12,17 +12,22 @@ import { ExportImportPanel } from "@/components/export-import-panel";
 import { downloadICS } from "@/lib/ical";
 import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/sync";
 import { PageHeader, Button, ConfirmDialog, inputCls, Field, Select } from "@/components/common";
+import { getWorkspaceHealth } from "@/lib/health";
+import { decryptBackup, encryptBackup, isEncryptedBackup } from "@/lib/crypto";
 
 export function SettingsPage() {
   const data = useStore((s) => s.data);
   const updateSettings = useStore((s) => s.updateSettings);
   const replaceAll = useStore((s) => s.replaceAll);
   const file = useRef<HTMLInputElement>(null);
-  const bookmarksFile = useRef<HTMLInputElement>(null);
   const bookmarksImportFile = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState<WorkspaceData | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [freeSpace, setFreeSpace] = useState<string>("");
+  const [backupCheck, setBackupCheck] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const desktop = bridge();
+  const health = useMemo(() => getWorkspaceHealth(data), [data]);
 
   const refreshBackups = async () => {
     if (!desktop?.listBackups) return;
@@ -35,7 +40,40 @@ export function SettingsPage() {
 
   useEffect(() => {
     refreshBackups();
+    if (navigator?.storage?.estimate) {
+      navigator.storage.estimate().then((e) => {
+        const free = (e.quota ?? 0) - (e.usage ?? 0);
+        setFreeSpace(`${(free / (1024 * 1024)).toFixed(1)} MB free of ${((e.quota ?? 0) / (1024 * 1024)).toFixed(1)} MB`);
+      }).catch(() => setFreeSpace(""));
+    }
   }, []);
+
+  const verifyNewestBackup = async () => {
+    if (!desktop?.listBackups || !desktop.readBackup) return;
+    setVerifying(true);
+    setBackupCheck("");
+    try {
+      const entries = await desktop.listBackups();
+      for (const entry of entries) {
+        const text = await desktop.readBackup(entry.name);
+        if (!text) continue;
+        try {
+          const parsed = parseBackup(text);
+          setBackupCheck(
+            `Verified ${entry.name}: ${parsed.links.length} links, ${parsed.tasks.length} tasks, ${parsed.notes.length} notes.`,
+          );
+          return;
+        } catch {
+          // Try the next snapshot if this one is unreadable.
+        }
+      }
+      setBackupCheck("No readable snapshot was found.");
+    } catch {
+      setBackupCheck("Could not verify snapshots.");
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   const restoreBackup = async (entry: BackupEntry) => {
     try {
@@ -115,9 +153,36 @@ export function SettingsPage() {
           <h2 className="mb-4 font-display text-lg font-semibold">Workspace & backups</h2>
           <p className="mb-4 text-sm text-muted-foreground">
             {bridge()
-              ? "Saved on this computer in the Waymark app data folder."
+              ? "Saved on this computer in %APPDATA%\\Waymark\\workspace.json."
               : "Saved in this browser on this device."}
           </p>
+          {freeSpace && <p className="mb-4 text-xs text-muted-foreground">Storage: {freeSpace}</p>}
+          <div className="mb-4 rounded-lg border border-border p-3">
+            <div className="mb-2 flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-signal" />
+              <h3 className="text-sm font-medium">Workspace health</h3>
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground sm:grid-cols-4">
+              <span>Links: {health.counts.link}</span>
+              <span>Tasks: {health.counts.task}</span>
+              <span>Notes: {health.counts.note}</span>
+              <span>Docs: {health.counts.doc}</span>
+              <span>Archived: {health.archived}</span>
+              <span className={health.overdueTasks ? "text-destructive" : ""}>Overdue: {health.overdueTasks}</span>
+              <span className={health.staleInboxLinks ? "text-warning" : ""}>Stale inbox: {health.staleInboxLinks}</span>
+              <span className={health.duplicateLinks ? "text-warning" : ""}>Duplicate links: {health.duplicateLinks}</span>
+              <span className={health.orphanedParents ? "text-destructive" : ""}>Orphaned refs: {health.orphanedParents}</span>
+              <span>Untagged: {health.untagged}</span>
+            </div>
+            {desktop?.listBackups && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button variant="secondary" onClick={() => void verifyNewestBackup()} disabled={verifying}>
+                  <ShieldCheck size={14} /> {verifying ? "Verifying…" : "Verify newest snapshot"}
+                </Button>
+                {backupCheck && <span className="text-xs text-muted-foreground">{backupCheck}</span>}
+              </div>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button
               onClick={() =>
@@ -126,6 +191,22 @@ export function SettingsPage() {
             >
               <Download size={16} />
               Export backup
+            </Button>
+            <Button
+              onClick={async () => {
+                const password = window.prompt("Password for this encrypted backup:");
+                if (!password) return;
+                try {
+                  const encrypted = await encryptBackup(serializeWorkspace(data), password);
+                  downloadTextFile(`waymark-encrypted-${today()}.waymark`, encrypted, "application/octet-stream");
+                  toast.success("Encrypted backup exported.");
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Could not encrypt backup");
+                }
+              }}
+            >
+              <ShieldCheck size={16} />
+              Export encrypted backup
             </Button>
             <Button onClick={() => file.current?.click()}>
               <Upload size={16} />
@@ -152,15 +233,6 @@ export function SettingsPage() {
               <Upload size={16} />
               Import bookmarks HTML
             </Button>
-            <input
-              ref={bookmarksFile}
-              type="file"
-              accept=".html,.htm"
-              hidden
-              onChange={async (e) => {
-                // Export path handled by downloadTextFile below
-              }}
-            />
             <input
               ref={bookmarksImportFile}
               type="file"
@@ -229,14 +301,20 @@ export function SettingsPage() {
           <input
             ref={file}
             type="file"
-            accept=".json"
+            accept=".json,.waymark"
             hidden
             onChange={async (e) => {
               const selected = e.target.files?.[0];
               e.target.value = "";
               if (!selected) return;
               try {
-                setPending(parseBackup(await selected.text()));
+                let text = await selected.text();
+                if (isEncryptedBackup(text)) {
+                  const password = window.prompt("Password for this encrypted backup:");
+                  if (!password) return;
+                  text = await decryptBackup(text, password);
+                }
+                setPending(parseBackup(text));
               } catch (error) {
                 toast.error(error instanceof Error ? error.message : "Could not import backup");
               }
@@ -474,9 +552,13 @@ export function SettingsPage() {
           <Button
             onClick={() => {
               const tasks = data.tasks.filter((t) => t.dueDate && !t.archivedAt);
-              if (!tasks.length) { toast.error("No tasks with due dates to export."); return; }
-              downloadICS(tasks);
-              toast.success(`Exported ${tasks.length} task${tasks.length === 1 ? "" : "s"} to calendar.`);
+              if (!tasks.length && !data.tasks.some((t) => t.subtasks?.some((s) => s.dueDate && !s.archivedAt))) { toast.error("No tasks with due dates to export."); return; }
+              // downloadICS flattens subtasks internally; count every dated task.
+              const count = (list: typeof data.tasks): number =>
+                list.reduce((n, t) => n + (t.dueDate && !t.archivedAt ? 1 : 0) + (t.subtasks?.length ? count(t.subtasks) : 0), 0);
+              const total = count(data.tasks);
+              downloadICS(data.tasks);
+              toast.success(`Exported ${total} task${total === 1 ? "" : "s"} to calendar.`);
             }}
           >
             <Calendar size={16} />
