@@ -70,7 +70,8 @@ export const SECTIONS: Section[] = [
       { to: "/tasks", label: "Tasks", keywords: "todo do doing open work items" },
       { to: "/board", label: "Task board", keywords: "kanban columns swimlanes status" },
       { to: "/eisenhower", label: "Eisenhower", keywords: "priority matrix urgent important quadrant" },
-      { to: "/dependencies", label: "Dependencies", keywords: "blockers graph order critical path" },
+            { to: "/dependencies", label: "Dependencies", keywords: "blockers graph order critical path" },
+      { to: "/calendar", label: "Calendar", keywords: "month schedule dates tasks reminders" },
       { to: "/reminders", label: "Reminders", keywords: "alarms due notifications schedule" },
     ],
   },
@@ -119,9 +120,10 @@ export const SECTIONS: Section[] = [
     hue: "var(--section-plan)",
     railHue: "var(--section-plan-railed)",
     purpose: "Pomodoro timer, task timeboxing, and distraction-free work sessions.",
-    routes: [
+        routes: [
       { to: "/focus", label: "Focus Mode", keywords: "pomodoro timer deep work timebox" },
-    ],
+      { to: "/habits", label: "Habits", keywords: "daily checkin streak routine" },
+    ],
   },
   {
     id: "review",

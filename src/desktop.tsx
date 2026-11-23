@@ -47,6 +47,9 @@ const DependencyGraphPage = lazy(() =>
 const SavedViewsPage = lazy(() =>
   import("@/routes/saved-views").then((m) => ({ default: m.SavedViewsPage })),
 );
+const CalendarPage = lazy(() => import("@/routes/calendar").then((m) => ({ default: m.CalendarPage })));
+const HabitsPage = lazy(() => import("@/routes/habits").then((m) => ({ default: m.HabitsPage })));
+
 
 const root = createRootRoute({
   component: () => (
@@ -176,6 +179,18 @@ export const routeTree = root.addChildren([
     path: "review",
     component: ReviewPage,
     head: () => pageHead("Weekly Review", "Workspace insights and progress at a glance."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "calendar",
+    component: CalendarPage,
+    head: () => pageHead("Calendar", "Tasks and reminders by day."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "habits",
+    component: HabitsPage,
+    head: () => pageHead("Habits", "Daily check-ins and streaks."),
   }),
   toolsLayout.addChildren([
     createRoute({

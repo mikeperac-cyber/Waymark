@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   Bell,
@@ -126,6 +127,7 @@ function FocusRow({ item }: { item: FocusItem }) {
 
 export function Dashboard() {
   const data = useStore((s) => s.data);
+  const toggleHabitCheck = useStore((s) => s.toggleHabitCheck);
   const [linkOpen, setLinkOpen] = useState(false);
   const [toolOpen, setToolOpen] = useState(false);
 
@@ -195,6 +197,14 @@ export function Dashboard() {
     const recentNotes = [...activeNotes]
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .slice(0, 4);
+    const staleInbox = activeLinks
+      .filter((link) => {
+        if (link.status !== "inbox") return false;
+        const created = Date.parse(link.createdAt);
+        return Number.isFinite(created) && Date.now() - created > 30 * 86_400_000;
+      })
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+      .slice(0, 5);
 
     return {
       activeLinks,
@@ -209,6 +219,7 @@ export function Dashboard() {
       upcomingTasks,
       recentLinks,
       recentNotes,
+      staleInbox,
     };
   }, [data, t, weekAhead]);
 
@@ -523,6 +534,52 @@ export function Dashboard() {
           )}
         </Panel>
       </div>
+
+      {m.staleInbox.length > 0 && (
+        <Panel
+          title="Inbox to sort"
+          hue="curate"
+          icon={<AlertTriangle className="h-3.5 w-3.5" />}
+          action={
+            <Link to="/links" className="rounded px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground">
+              Review links
+            </Link>
+          }
+          bodyClassName="p-1.5"
+        >
+          <div className="space-y-px">
+            {m.staleInbox.map((link) => (
+              <div key={link.id} className="row">
+                <Link2 className="h-4 w-4 shrink-0 text-section-curate" />
+                <Link to="/links" className="min-w-0 flex-1 truncate text-sm hover:underline">
+                  {link.title}
+                </Link>
+                <span className="shrink-0 text-[11px] text-muted-foreground">
+                  {relativeTime(link.updatedAt)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      )}
+
+      {data.habits.filter((h) => !h.archivedAt).length > 0 && (
+        <Panel title="Habits today" hue="plan" icon={<Activity className="h-3.5 w-3.5" />} bodyClassName="p-1.5">
+          <div className="space-y-px">
+            {data.habits.filter((h) => !h.archivedAt).map((h) => {
+              const done = h.checks.some((c) => c.date === t && c.done);
+              return (
+                <button key={h.id} onClick={() => toggleHabitCheck(h.id, t)} className="row w-full text-left">
+                  <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded border", done ? "bg-success border-success text-white" : "border-border")}>
+                    {done ? "✓" : ""}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm">{h.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </Panel>
+      )}
 
       <LinkDialog open={linkOpen} onOpenChange={setLinkOpen} />
       <ToolDialog open={toolOpen} onOpenChange={setToolOpen} />

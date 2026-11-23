@@ -386,18 +386,20 @@ interface StoreState {
   tickFocusSession: (seconds: number) => void;
   completeFocusSession: () => void;
   discardFocusSession: () => void;
-  focusSessions: FocusSession[];
 
   // ---------- Premium: Journal ----------
   journalEntryForDate: (date: string) => JournalEntry | undefined;
   saveJournalEntry: (entry: Partial<JournalEntry> & { date: string }) => void;
-  journalEntries: JournalEntry[];
 
   // ---------- Premium: Tool Comparison ----------
-  toolComparisons: ToolComparison[];
   addToolComparison: (input: Partial<ToolComparison> & { toolA: ID; toolB: ID }) => void;
   updateToolComparison: (id: string, patch: Partial<ToolComparison>) => void;
   deleteToolComparison: (id: string) => void;
+
+  addHabit: (input: Partial<Habit> & { name: string }) => Habit;
+  updateHabit: (id: string, patch: Partial<Habit>) => void;
+  toggleHabitCheck: (habitId: string, date: string) => void;
+  deleteHabit: (id: string) => void;
 }
 
 function stamp<T extends object>(
@@ -434,13 +436,8 @@ export const useStore = create<StoreState>((set, get) => {
     searchActive: false,
     captureOpen: false,
 
-    // Premium: Focus
+    // Premium: Focus (history lives in data.focusSessions)
     focusSession: null,
-    focusSessions: [],
-    // Premium: Journal
-    journalEntries: [],
-    // Premium: Tool Comparison
-    toolComparisons: [],
 
     setCaptureOpen: (open) => set({ captureOpen: open }),
 
@@ -1060,7 +1057,7 @@ export const useStore = create<StoreState>((set, get) => {
         return;
       }
       if (format === "md") {
-        const lines: string[] = ["# Waymark export", "", `Exported: ${new Date().toISOString()}`, ""];
+        const lines: string[] = ["# Waymark export", "", `Exported: ${nowIso()}`, ""];
         for (const item of allItems) {
           switch (item.type) {
             case "link":
@@ -1170,17 +1167,17 @@ export const useStore = create<StoreState>((set, get) => {
     /* ---------- Premium: Focus / Pomodoro ---------- */
 
     startFocusSession: (taskId, title, plannedMinutes = 25) => {
-      const { focusSession, data } = get();
+      const { focusSession } = get();
       if (focusSession?.status === "running") return;
       const session: FocusSession = {
-        id: `focus-${Date.now()}`,
+        id: `focus-${uid()}`,
         taskId,
         title,
         plannedMinutes,
         elapsedSeconds: 0,
         status: "running",
         breaks: 0,
-        startedAt: new Date().toISOString(),
+        startedAt: nowIso(),
         completedAt: null,
       };
       set({ focusSession: session });
@@ -1232,24 +1229,23 @@ export const useStore = create<StoreState>((set, get) => {
       set({ data: next, focusSession: null });
       persist(next);
     },
-
     discardFocusSession: () => set({ focusSession: null }),
 
     /* ---------- Premium: Journal ---------- */
 
     journalEntryForDate: (date) => {
-      const { journalEntries } = get();
-      return journalEntries.find((e) => e.date === date);
+      const { data } = get();
+      return data.journalEntries.find((e) => e.date === date);
     },
 
     saveJournalEntry: (entry) => {
       const { data } = get();
-      const now = new Date().toISOString();
+      const now = nowIso();
       const existing = data.journalEntries.find((e) => e.date === entry.date);
       const nextEntry: JournalEntry = existing
         ? { ...existing, ...entry, updatedAt: now }
         : {
-            id: `journal-${Date.now()}`,
+            id: `journal-${uid()}`,
             date: entry.date,
             title: entry.title || "",
             body: entry.body || "",
@@ -1264,7 +1260,7 @@ export const useStore = create<StoreState>((set, get) => {
           ? data.journalEntries.map((e) => (e.date === entry.date ? nextEntry : e))
           : [nextEntry, ...data.journalEntries],
       };
-      set({ data: next, journalEntries: next.journalEntries });
+      set({ data: next });
       persist(next);
     },
 
@@ -1272,9 +1268,9 @@ export const useStore = create<StoreState>((set, get) => {
 
     addToolComparison: (input) => {
       const { data } = get();
-      const now = new Date().toISOString();
+      const now = nowIso();
       const comparison: ToolComparison = {
-        id: `compare-${Date.now()}`,
+        id: `compare-${uid()}`,
         name: input.name || `Comparison ${new Date().toLocaleDateString()}`,
         toolA: input.toolA,
         toolB: input.toolB,
@@ -1289,7 +1285,7 @@ export const useStore = create<StoreState>((set, get) => {
         ...data,
         toolComparisons: [comparison, ...data.toolComparisons].slice(0, 500),
       };
-      set({ data: next, toolComparisons: next.toolComparisons });
+      set({ data: next });
       persist(next);
       return comparison;
     },
@@ -1299,20 +1295,70 @@ export const useStore = create<StoreState>((set, get) => {
       const next: WorkspaceData = {
         ...data,
         toolComparisons: data.toolComparisons.map((c) =>
-          c.id === id ? { ...c, ...patch, updatedAt: new Date().toISOString() } : c,
+          c.id === id ? { ...c, ...patch, updatedAt: nowIso() } : c,
         ),
       };
-      set({ data: next, toolComparisons: next.toolComparisons });
+      set({ data: next });
       persist(next);
     },
 
-    deleteToolComparison: (id) => {
+        deleteToolComparison: (id) => {
       const { data } = get();
       const next: WorkspaceData = {
         ...data,
         toolComparisons: data.toolComparisons.filter((c) => c.id !== id),
       };
-      set({ data: next, toolComparisons: next.toolComparisons });
+      set({ data: next });
+      persist(next);
+    },
+
+    addHabit: (input) => {
+      const now = nowIso();
+      const habit: Habit = {
+        id: `habit-${uid()}`,
+        name: input.name,
+        description: input.description ?? "",
+        color: input.color ?? "var(--signal)",
+        targetPerWeek: input.targetPerWeek ?? 3,
+        checks: [],
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+      };
+      const next: WorkspaceData = { ...get().data, habits: [habit, ...get().data.habits] };
+      set({ data: next });
+      persist(next);
+      return habit;
+    },
+
+    updateHabit: (id, patch) => {
+      const next: WorkspaceData = {
+        ...get().data,
+        habits: get().data.habits.map((h) => (h.id === id ? { ...h, ...patch, updatedAt: nowIso() } : h)),
+      };
+      set({ data: next });
+      persist(next);
+    },
+
+    toggleHabitCheck: (habitId, date) => {
+      const next: WorkspaceData = {
+        ...get().data,
+        habits: get().data.habits.map((h) => {
+          if (h.id !== habitId) return h;
+          const existing = h.checks.find((c) => c.date === date);
+          const checks = existing
+            ? h.checks.map((c) => (c.date === date ? { ...c, done: !c.done } : c))
+            : [...h.checks, { date, done: true }];
+          return { ...h, checks, updatedAt: nowIso() };
+        }),
+      };
+      set({ data: next });
+      persist(next);
+    },
+
+    deleteHabit: (id) => {
+      const next: WorkspaceData = { ...get().data, habits: get().data.habits.filter((h) => h.id !== id) };
+      set({ data: next });
       persist(next);
     },
   };

@@ -28,13 +28,15 @@ const DEFAULT_CRITERIA = ["Cost", "Ease of use", "Features", "Performance", "Sup
 
 export function ToolsComparePage() {
   const navigate = useNavigate();
-  const search = new URLSearchParams(window.location.search);
+  const hash = typeof window !== "undefined" ? window.location.hash : "";
+  const queryString = hash.includes("?") ? hash.split("?")[1] : window.location.search.replace(/^\?/, "");
+  const search = new URLSearchParams(queryString);
   const data = useStore((s) => s.data);
   const tools = data.tools.filter((t) => !t.archivedAt);
   const addToolComparison = useStore((s) => s.addToolComparison);
   const updateToolComparison = useStore((s) => s.updateToolComparison);
   const deleteToolComparison = useStore((s) => s.deleteToolComparison);
-  const toolComparisons = useStore((s) => s.toolComparisons);
+  const toolComparisons = useStore((s) => s.data.toolComparisons);
 
   const compareId = search.get("id") ?? undefined;
   const [editing, setEditing] = useState(false);
@@ -320,7 +322,7 @@ export function ToolsComparePage() {
                   </span>
                   <button
                     className={btnGhost}
-                    onClick={() => navigate({ to: "/tools/compare", search: `id=${c.id}` })}
+                    onClick={() => navigate({ to: "/tools/compare", search: { id: c.id } })}
                   >
                     Open
                   </button>
