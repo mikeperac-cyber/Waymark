@@ -57,6 +57,7 @@ import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
 import { useAutoBackup } from "@/hooks/use-auto-backup";
 import { useClipboardMonitor } from "@/hooks/use-clipboard-monitor";
 import { collectTags } from "@/lib/store";
+import { useSavedViews, recordViewUse } from "@/lib/saved-views";
 import logo from "@/assets/logo.png";
 
 type DialogKind = "link" | "tool" | "task" | "note" | "reminder" | "doc";
@@ -218,6 +219,9 @@ function Sidebar({
 }) {
   const data = useStore((s) => s.data);
   const [addOpen, setAddOpen] = useState(false);
+  const navigate = useNavigate();
+  const setSearchQuery = useStore((s) => s.setSearchQuery);
+  const pinnedViews = useSavedViews().filter((v) => v.pinned);
 
   // Debounce the O(n²) dedupe scans so rapid edits don't recompute per keystroke.
   const dupLinks = useDebounced(data.links, 1000);
@@ -386,6 +390,35 @@ function Sidebar({
             </div>
           </div>
         ))}
+        {!collapsed && pinnedViews.length > 0 && (
+          <div className="mb-3">
+            <div className="nav-section" style={{ "--nav-hue": "var(--section-curate-railed)" } as CSSProperties}>
+              <span className="nav-section-dot" />
+              Pinned views
+            </div>
+            <div className="space-y-px">
+              {pinnedViews.map((view) => (
+                <button
+                  key={view.id}
+                  type="button"
+                  className="nav-item w-full"
+                  style={{ "--nav-hue": "var(--section-curate-railed)" } as CSSProperties}
+                  title={`${view.name}${view.q ? ` · “${view.q}”` : ""}`}
+                  onClick={() => {
+                    setSearchQuery({ q: view.q, scope: view.scope, tags: view.tags, sort: view.sort });
+                    recordViewUse(view.id);
+                    void navigate({ to: "/search" });
+                  }}
+                >
+                  <span className="nav-icon flex shrink-0 items-center">
+                    <Bookmark className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-left">{view.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </nav>
 
       {!collapsed && (

@@ -1,34 +1,101 @@
-import { useStore } from "@/lib/store";
+import { useStore, collectTags } from "@/lib/store";
 import { openUrl } from "@/lib/platform";
 import type { SearchResult, SearchScope, SearchSort } from "@/lib/types";
 import { useDebounced } from "@/components/common";
 import { useNavigate } from "@tanstack/react-router";
 import { Search, X, Bookmark, ListChecks, StickyNote, Clock as ClockIcon, Wrench, Star, Download, FileText } from "lucide-react";
-import { useEffect, useState } from "react";
-import { PageHeader, btnPrimary, inputCls, EmptyState, Select } from "@/components/common";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PageHeader, btnPrimary, inputCls, EmptyState, Select, Tag } from "@/components/common";
 import { cn } from "@/lib/utils";
 
 export function SearchPage() {
-  const [q, setQ] = useState("");
-  const [scope, setScope] = useState<SearchScope>("all");
-  const [sort, setSort] = useState<SearchSort>("relevance");
+  // Seed from the stored query so a saved view (including one pinned in the
+  // sidebar) lands on the search page already filtered.
+  const initialQuery = useStore.getState().searchQuery;
+  const [q, setQ] = useState(initialQuery.q);
+  const [scope, setScope] = useState<SearchScope>(initialQuery.scope);
+  const [sort, setSort] = useState<SearchSort>(initialQuery.sort);
+  const [tagFilter, setTagFilter] = useState(initialQuery.tags[0] ?? "");
+  const [recent, setRecent] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem("waymark-recent-searches") ?? "[]"); } catch { return []; }
+  });
+  const [selected, setSelected] = useState(0);
+  const pushedRef = useRef<string | null>(null);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
+  const storeQuery = useStore((s) => s.searchQuery);
   const runSearch = useStore((s) => s.runSearch);
   const searchResults = useStore((s) => s.searchResults);
+  const tags = collectTags(useStore((s) => s.data));
   const debounced = useDebounced(q, 150);
 
   useEffect(() => {
-    setSearchQuery({ q: debounced.trim(), scope, sort, limit: 50, offset: 0 });
+    const next = { q: debounced.trim(), scope, sort, tags: tagFilter ? [tagFilter] : [], limit: 50, offset: 0 };
+    pushedRef.current = JSON.stringify([next.q, next.scope, next.sort, tagFilter]);
+    setSearchQuery(next);
     runSearch();
-  }, [debounced, scope, sort, setSearchQuery, runSearch]);
+    setSelected(0);
+  }, [debounced, scope, sort, tagFilter, setSearchQuery, runSearch]);
+
+  // A pinned view can change the stored query while this page is already
+  // mounted (the /search route does not remount), so adopt queries written
+  // from elsewhere. Writes made by this page above are recorded in
+  // `pushedRef` and ignored, which keeps this from clobbering the input.
+  useEffect(() => {
+    const storeKey = JSON.stringify([
+      storeQuery.q,
+      storeQuery.scope,
+      storeQuery.sort,
+      storeQuery.tags[0] ?? "",
+    ]);
+    if (storeKey === pushedRef.current) return;
+    setQ(storeQuery.q);
+    setScope(storeQuery.scope);
+    setSort(storeQuery.sort);
+    setTagFilter(storeQuery.tags[0] ?? "");
+  }, [storeQuery]);
 
   const handleSearch = () => {
-    setSearchQuery({ q: q.trim(), scope, sort, limit: 50, offset: 0 });
+    const term = q.trim();
+    setSearchQuery({ q: term, scope, sort, tags: tagFilter ? [tagFilter] : [], limit: 50, offset: 0 });
     runSearch();
+    if (term) {
+      setRecent((prev) => {
+        const next = [term, ...prev.filter((x) => x !== term)].slice(0, 8);
+        localStorage.setItem("waymark-recent-searches", JSON.stringify(next));
+        return next;
+      });
+    }
   };
 
-  const handleKey = (e: React.KeyboardEvent) => { if (e.key === "Enter") handleSearch(); };
+  const handleKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setSelected((s) => Math.min(searchResults.length - 1, s + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSelected((s) => Math.max(0, s - 1)); }
+    else if (e.key === "Enter") { handleSearch(); }
+  };
   const results = searchResults;
+
+  // Group results by type so mixed searches stay scannable.
+  const grouped = useMemo(() => {
+    const order: SearchResult["type"][] = ["link", "task", "note", "reminder", "tool", "doc"];
+    const buckets = new Map<SearchResult["type"], SearchResult[]>();
+    for (const r of results) {
+      const list = buckets.get(r.type) ?? [];
+      list.push(r);
+      buckets.set(r.type, list);
+    }
+    return order.filter((t) => buckets.has(t)).map((t) => ({ type: t, items: buckets.get(t)! }));
+  }, [results]);
+
+  const highlight = (text: string) => {
+    const term = q.trim();
+    if (!term) return text;
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const parts = text.split(new RegExp(`(${escaped})`, "gi"));
+    return parts.map((part, i) =>
+      part.toLowerCase() === term.toLowerCase() ? <mark key={i} className="rounded bg-warning-soft px-0.5 text-foreground">{part}</mark> : part,
+    );
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -45,6 +112,7 @@ export function SearchPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Select value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }, { value: "docs", label: "Documents" }]} />
+            <Select value={tagFilter} onChange={setTagFilter} options={[{ value: "", label: "All tags" }, ...tags.map((t) => ({ value: t.name, label: t.name }))]} />
             <Select value={sort} onChange={setSort} options={[{ value: "relevance", label: "Relevance" }, { value: "date-desc", label: "Recently updated" }, { value: "date-asc", label: "Oldest" }, { value: "due-date-asc", label: "Due soon" }, { value: "favorited", label: "Favorited" }]} />
             <button className={btnPrimary} onClick={handleSearch}><Search className="h-3.5 w-3.5" />Search</button>
           </div>
@@ -53,16 +121,31 @@ export function SearchPage() {
       {results.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} />}
       {results.length > 0 && (
         <>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><Bookmark className="h-3.5 w-3.5" /><ListChecks className="h-3.5 w-3.5" /><StickyNote className="h-3.5 w-3.5" /><ClockIcon className="h-3.5 w-3.5" /><Wrench className="h-3.5 w-3.5" /><FileText className="h-3.5 w-3.5" /><span className="ml-1">{results.length} result{results.length !== 1 ? "s" : ""}</span></div>
-          <ul className="divide-y divide-border">{results.map((r) => <ResultRow key={r.id} result={r} />)}</ul>
+          <p className="text-xs text-muted-foreground">{results.length} result{results.length !== 1 ? "s" : ""}</p>
+          <div className="space-y-4">{grouped.map((g) => (
+            <section key={g.type}>
+              <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{TYPE_META[g.type].icon}<span>{TYPE_META[g.type].label}</span><span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] normal-case">{g.items.length}</span></h2>
+              <ul className="divide-y divide-border">{g.items.map((r) => <ResultRow key={r.id} result={r} active={results[selected] === r} highlight={highlight} />)}</ul>
+            </section>
+          ))}</div>
         </>
+      )}
+      {q.trim().length === 0 && recent.length > 0 && (
+        <div className="rounded-lg border border-border p-3">
+          <p className="mb-2 text-xs font-medium text-muted-foreground">Recent searches</p>
+          <div className="flex flex-wrap gap-2">
+            {recent.map((r) => (
+              <button key={r} className="rounded-full border border-border px-2 py-1 text-xs hover:bg-muted" onClick={() => setQ(r)}>{r}</button>
+            ))}
+          </div>
+        </div>
       )}
       {results.length === 0 && q.trim().length === 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="Search Waymark" body="Search across your links, tasks, notes, reminders, tools, and documents." />}
     </div>
   );
 }
 
-function ResultRow({ result }: { result: SearchResult }) {
+function ResultRow({ result, active, highlight }: { result: SearchResult; active?: boolean; highlight?: (text: string) => React.ReactNode }) {
   const navigate = useNavigate();
   const open = () => {
     if (result.type === "link") {
@@ -88,21 +171,15 @@ function ResultRow({ result }: { result: SearchResult }) {
     <li className="list-none">
       <button
         type="button"
-        className="group flex w-full items-start gap-3 p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className={cn("group flex w-full items-start gap-3 p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", active && "bg-muted/60")}
         onClick={open}
       >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal-soft text-signal">
-        {result.type === "link" && <Bookmark className="h-4 w-4" />}
-        {result.type === "task" && <ListChecks className="h-4 w-4" />}
-        {result.type === "note" && <StickyNote className="h-4 w-4" />}
-        {result.type === "reminder" && <ClockIcon className="h-4 w-4" />}
-        {result.type === "tool" && <Wrench className="h-4 w-4" />}
-        {result.type === "doc" && <FileText className="h-4 w-4" />}
-      </span>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal-soft text-signal">{TYPE_META[result.type].icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium group-hover:text-primary">{result.title}</span>
-        <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{result.excerpt}</span>
+        <span className="block truncate text-sm font-medium group-hover:text-primary">{highlight ? highlight(result.title) : result.title}</span>
+        <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{highlight ? highlight(result.excerpt) : result.excerpt}</span>
         {result.matchedFields.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{result.matchedFields.slice(0,4).map((f) => <span key={f} className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">{f}</span>)}</span>}
+        {result.tags?.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{result.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span>}
         {result.dueDate && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">Due: {result.dueDate}</span>}
         {result.favorite && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Favorited</span>}
         {result.pinned && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Pinned</span>}
@@ -111,6 +188,15 @@ function ResultRow({ result }: { result: SearchResult }) {
     </li>
   );
 }
+
+const TYPE_META: Record<SearchResult["type"], { label: string; icon: ReactNode }> = {
+  link: { label: "Links", icon: <Bookmark className="h-3.5 w-3.5" /> },
+  task: { label: "Tasks", icon: <ListChecks className="h-3.5 w-3.5" /> },
+  note: { label: "Notes", icon: <StickyNote className="h-3.5 w-3.5" /> },
+  reminder: { label: "Reminders", icon: <ClockIcon className="h-3.5 w-3.5" /> },
+  tool: { label: "Tools", icon: <Wrench className="h-3.5 w-3.5" /> },
+  doc: { label: "Documents", icon: <FileText className="h-3.5 w-3.5" /> },
+};
 
 function ExportButton() {
   const exportWorkspace = useStore((s) => s.exportWorkspace);
