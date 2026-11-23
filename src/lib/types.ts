@@ -72,6 +72,10 @@ export interface Task extends Timestamps {
   /** Recurrence schedule for repeating tasks */
   recurrence: TaskRecurrence;
   tags: string[];
+  /** Links tasks created from the same recurring series */
+  recurrenceGroupId?: string | null;
+  /** Accumulated focus minutes spent on this task */
+  timeSpentMinutes?: number;
 }
 
 export interface Note extends Timestamps {
@@ -228,8 +232,10 @@ export interface Settings {
   clipboardMonitor: boolean;
   /** Show NLP parse preview in Quick Capture before saving */
   nlpQuickCapture: boolean;
-  /** Multi-device sync: enable manual sync panel */
+    /** Multi-device sync: enable manual sync panel */
   syncEnabled: boolean;
+  /** Per-tag colour overrides (tag name lowercased -> hex/css colour) */
+  tagColors?: Record<string, string>;
   /** Sidebar density: expanded (full labels), collapsed (icons only), hidden. */
   sidebarMode: "expanded" | "collapsed" | "hidden";
   /** Premium feature configuration */
@@ -237,7 +243,7 @@ export interface Settings {
 }
 
 export interface WorkspaceData {
-  version: 1;
+  version: number;
   links: LinkItem[];
   tools: Tool[];
   tasks: Task[];
@@ -250,6 +256,7 @@ export interface WorkspaceData {
   settings: Settings;
   dismissedMatches: string[];
   onboarded: boolean;
+  habits: Habit[];
 }
 
 export const COLLECTION: Record<
@@ -292,6 +299,7 @@ export const DEFAULT_SETTINGS: Settings = {
   syncEnabled: false,
   sidebarMode: "expanded",
   premium: DEFAULT_PREMIUM_SETTINGS,
+  tagColors: {},
 };
 
 export const LINK_STATUSES: { value: LinkStatus; label: string; hint: string }[] = [
@@ -387,6 +395,23 @@ export interface JournalEntry {
   tags: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface HabitCheck {
+  date: string; // yyyy-MM-dd
+  done: boolean;
+}
+
+export interface Habit {
+  id: ID;
+  name: string;
+  description: string;
+  color: string;
+  targetPerWeek: number;
+  checks: HabitCheck[];
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
 }
 
 export interface ToolComparison {
