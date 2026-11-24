@@ -371,6 +371,23 @@ describe("Task field round-trip", () => {
   });
 });
 
+describe("Task updates", () => {
+  it("assigns timeSpentMinutes like any other patched field instead of adding to it", () => {
+    const task = useStore.getState().addTask({ title: "Write the report" });
+    const timeOf = () =>
+      useStore.getState().data.tasks.find((t) => t.id === task.id)?.timeSpentMinutes;
+
+    useStore.getState().updateTask(task.id, { timeSpentMinutes: 10 });
+    expect(timeOf()).toBe(10);
+    // A second identical patch must not accumulate; focus sessions record time
+    // through completeFocusSession, not by re-patching the total.
+    useStore.getState().updateTask(task.id, { timeSpentMinutes: 10 });
+    expect(timeOf()).toBe(10);
+    useStore.getState().updateTask(task.id, { timeSpentMinutes: 0 });
+    expect(timeOf()).toBe(0);
+  });
+});
+
 describe("Export and import", () => {
   function blobText(b: Blob): Promise<string> {
     return new Promise((resolve, reject) => {

@@ -716,10 +716,6 @@ export const useStore = create<StoreState>((set, get) => {
           const next = { ...t, ...patch, updatedAt: nowIso() };
           if (patch.status === "done" && t.status !== "done") next.completedAt = nowIso();
           if (patch.status && patch.status !== "done") next.completedAt = null;
-          // Accumulate focus time if provided
-          if (typeof patch.timeSpentMinutes === "number") {
-            next.timeSpentMinutes = (t.timeSpentMinutes ?? 0) + patch.timeSpentMinutes;
-          }
           return next;
         });
 
