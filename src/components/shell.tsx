@@ -229,6 +229,12 @@ function Sidebar({
   sidebarMode: "expanded" | "collapsed" | "hidden";
 }) {
   const data = useStore((s) => s.data);
+  // Live focus session. Select the badge value, not the session object: the
+  // timer rewrites elapsedSeconds every second and the sidebar need not
+  // re-render for that.
+  const activeFocus = useStore((s) =>
+    s.focusSession?.status === "running" || s.focusSession?.status === "paused" ? 1 : 0,
+  );
   const [addOpen, setAddOpen] = useState(false);
   const navigate = useNavigate();
   const setSearchQuery = useStore((s) => s.setSearchQuery);
@@ -259,7 +265,6 @@ function Sidebar({
     let reminders = 0;
     let notes = 0;
     let docs = 0;
-    let activeFocus = 0;
 
     for (const l of data.links) {
       if (l.archivedAt) archived++;
@@ -285,11 +290,6 @@ function Sidebar({
       if (d.archivedAt) archived++;
       else docs++;
     }
-    // Only persisted (completed) sessions survive a reload, so an "active"
-    // badge here would always be stale. Report 0 until a live session store
-    // lands; the Focus page itself shows the running timer.
-    activeFocus = 0;
-
     return {
       "/links": links,
       "/tools": tools,
@@ -303,9 +303,11 @@ function Sidebar({
       "/tags": tagCount,
       "/match": dupCount,
       "/archive": archived,
+      // Only completed sessions are persisted, so the live one comes from the
+      // store selector above; it reads 1 while a session runs or is paused.
       "/focus": activeFocus,
     };
-  }, [data, tagCount, dupCount, data.focusSessions]);
+  }, [data, tagCount, dupCount, activeFocus]);
 
   const quickAdd: { kind: DialogKind; label: string; icon: ReactNode }[] = [
     { kind: "link", label: "New link", icon: <Link2 className="h-4 w-4" /> },
