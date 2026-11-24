@@ -28,6 +28,8 @@ import { addDays, today, compareDates, localDate } from "./dates";
 import { emptySearchQuery, runUnifiedSearch } from "./search";
 import { downloadTextFile, parseBackup, serializeWorkspace } from "./backup";
 import { tableToCsv } from "./tables";
+import { WORKSPACE_VERSION } from "./migrations";
+import { mergeWorkspaces, describeMerge } from "./merge";
 
 const STORAGE_KEY = "waymark-data-v1";
 const UNDO_LIMIT = 40;
@@ -41,7 +43,7 @@ let saveRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function emptyWorkspace(): WorkspaceData {
   return {
-    version: 1,
+    version: WORKSPACE_VERSION,
     links: [],
     tools: [],
     tasks: [],
@@ -1129,11 +1131,13 @@ export const useStore = create<StoreState>((set, get) => {
     importWorkspace: async (file) => {
       try {
         const text = await file.text();
-        const data = normalizeWorkspace(parseBackup(text));
+        const incoming = normalizeWorkspace(parseBackup(text));
+        // Merge, never replace: this panel is a second import path, and both
+        // paths must be as safe as each other. Replacing stays available from
+        // the Backups section, where the choice is explicit.
+        const { data, stats } = mergeWorkspaces(get().data, incoming);
         get().replaceAll(data);
-        toast.success(
-          `Workspace replaced with ${data.links.length} links, ${data.tools.length} tools, ${data.tasks.length} tasks, ${data.notes.length} notes, ${data.reminders.length} reminders and ${data.docs.length} documents.`,
-        );
+        toast.success(`Workspace merged. ${describeMerge(stats)}`);
         return true;
       } catch (err) {
         toast.error("Failed to import file: " + (err instanceof Error ? err.message : String(err)));

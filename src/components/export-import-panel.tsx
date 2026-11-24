@@ -44,8 +44,8 @@ export function ExportImportPanel() {
         }
       >
         <p className="text-sm text-muted-foreground">
-          Export your workspace data, including documents and tables, at any time. Importing a JSON backup replaces your current
-          workspace after confirmation. All data stays on your device.
+          Export your workspace data, including documents and tables, at any time. Importing a JSON backup merges it into this
+          workspace: items are matched by id, the newer copy wins, and nothing here is deleted. All data stays on your device.
         </p>
       </PageHeader>
 
@@ -72,7 +72,7 @@ export function ExportImportPanel() {
       {mode === "import" && (
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
-            Choose a Waymark JSON backup. Importing replaces your current workspace after confirmation.
+            Choose a Waymark JSON backup. Importing merges it into this workspace; nothing is deleted.
           </p>
           <input
             type="file"
@@ -95,9 +95,9 @@ export function ExportImportPanel() {
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title="Replace workspace?"
-        body="This will overwrite all existing items with the data from the selected backup file. This cannot be undone (though you can undo from the toolbar)."
-        confirmLabel="Replace workspace"
+        title="Merge backup into this workspace?"
+        body="Items from the selected backup are added, and newer copies of items you already have replace the local version. Nothing is deleted, and you can undo from the sidebar."
+        confirmLabel="Merge backup"
         onConfirm={doImport}
       />
     </div>

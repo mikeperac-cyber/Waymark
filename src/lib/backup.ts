@@ -1,7 +1,8 @@
 import type { WorkspaceData, LinkItem, Tool, Task, Note, Reminder, Doc, FocusSession, JournalEntry, ToolComparison, Habit } from "./types";
 import { DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
+import { WORKSPACE_VERSION, migrateWorkspace } from "./migrations";
 
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = WORKSPACE_VERSION;
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
@@ -22,6 +23,8 @@ const validReminder = (v: Record<string, unknown>) => hasId(v) && typeof v["remi
 const validDoc = hasId;
 const validHabit = hasId;
 
+const COLLECTION_KEYS = ["links", "tools", "tasks", "notes", "reminders", "docs"] as const;
+
 export function serializeWorkspace(data: WorkspaceData): string {
   return JSON.stringify({ app: "waymark", exportedAt: new Date().toISOString(), data }, null, 2);
 }
@@ -34,24 +37,19 @@ export function parseBackup(text: string): WorkspaceData {
   } catch {
     throw new Error("That file is not valid JSON.");
   }
-  const data = (raw as { data?: unknown })?.data ?? raw;
-  const w = data as Partial<WorkspaceData>;
-  if (!w || typeof w !== "object") throw new Error("That file does not look like a Waymark backup.");
-  // Version gate: a file written by a newer build may carry fields this build
-  // cannot represent; refuse it instead of coercing it down to v1.
-  const fileVersion = typeof w.version === "number" ? w.version : 0;
-  if (fileVersion > BACKUP_VERSION) {
-    throw new Error("This file was saved by a newer version of Waymark. Update Waymark before opening it.");
+  const unwrapped = (raw as { data?: unknown })?.data ?? raw;
+  if (!isObj(unwrapped)) throw new Error("That file does not look like a Waymark backup.");
+  // A backup holds collections; a settings blob or arbitrary JSON does not.
+  // (An empty workspace still carries empty arrays, so this stays valid.)
+  if (!COLLECTION_KEYS.some((key) => Array.isArray(unwrapped[key]))) {
+    throw new Error("That file does not look like a Waymark backup.");
   }
-  for (const key of [
-    "links",
-    "tools",
-    "tasks",
-    "notes",
-    "reminders",
-  ] as const) {
-    if (!Array.isArray(w[key]))
-      throw new Error(`The backup is missing its ${key} list.`);
+  // Version gate and forward migrations live in one place; a file newer than
+  // this build is refused instead of being coerced down and losing fields.
+  const { data: w } = migrateWorkspace(unwrapped);
+
+  for (const key of COLLECTION_KEYS) {
+    if (!Array.isArray(w[key])) throw new Error(`The backup is missing its ${key} list.`);
   }
   const links = guardList<LinkItem>(w.links, validLink);
   const tools = guardList<Tool>(w.tools, validTool);
@@ -73,7 +71,7 @@ export function parseBackup(text: string): WorkspaceData {
     // newer version's workspace.json) survive load + re-persist instead of
     // being silently dropped.
     ...w,
-    version: BACKUP_VERSION,
+    version: WORKSPACE_VERSION,
     links,
     tools,
     tasks,
@@ -89,8 +87,8 @@ export function parseBackup(text: string): WorkspaceData {
     },
     focusSessions: guardList<FocusSession>(w.focusSessions, hasId),
     journalEntries: guardList<JournalEntry>(w.journalEntries, hasId),
-        toolComparisons: guardList<ToolComparison>(w.toolComparisons, hasId),
-    habits: guardList<Habit>(w.habits, validHabit),
+    toolComparisons: guardList<ToolComparison>(w.toolComparisons, hasId),
+    habits: guardList<Habit>(w.habits, validHabit),
     dismissedMatches: Array.isArray(w.dismissedMatches)
       ? w.dismissedMatches.filter((k): k is string => typeof k === "string")
       : [],
