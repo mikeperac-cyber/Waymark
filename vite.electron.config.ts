@@ -12,6 +12,13 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  server: {
+    watch: {
+      // Packaging (`desktop:package`) rewrites release/ while `bun run dev` may
+      // be running; watching those temp files throws EBUSY and kills Vite.
+      ignored: ["**/release/**", "**/dist-electron/**", "**/Waymark-win32-x64/**"],
+    },
+  },
   build: {
     outDir: "dist-electron",
     emptyOutDir: true,
