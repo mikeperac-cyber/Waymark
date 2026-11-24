@@ -14,6 +14,8 @@
     "desktop:build": "tsc --noEmit && vite build --config vite.electron.config.ts",
     "desktop:dev": "bun run desktop:build && electron .",
     "desktop:package": "node scripts/rebuild-exe.mjs",
+    "desktop:smoke": "bun scripts/smoke.mjs",
+    "bench:workspace": "bun scripts/bench-workspace.mjs",
     "desktop:dist": "bun run desktop:build && electron-builder --win --x64",
     "test": "vitest run",
     "test:watch": "vitest",

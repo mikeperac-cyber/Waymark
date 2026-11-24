@@ -10,33 +10,44 @@ const rootDir = path.resolve(__dirname, "..");
 const rootWinDir = path.join(rootDir, "Waymark-win32-x64");
 const unpackedWinDir = path.join(rootDir, "release", "win-unpacked");
 
+// Single source of truth for the version: package.json. Bumping it is the only
+// step a release needs (the bundled app package and the .exe metadata follow).
+const projectPkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8"));
+const version = projectPkg.version;
+const winVersion = `${version.split("-")[0]}.0`;
+
 function resolveWinDir() {
   if (fs.existsSync(path.join(rootWinDir, "Waymark.exe"))) return rootWinDir;
   if (fs.existsSync(path.join(unpackedWinDir, "Waymark.exe"))) return unpackedWinDir;
   return null;
 }
 
-let winDir = rootWinDir;
 const stageDir = path.join(rootDir, "release", ".asar-stage");
 
 async function main() {
-  const resolvedWinDir = resolveWinDir();
-  if (!resolvedWinDir) {
-    console.error(
-      `Unpacked Electron app not found. Run 'bun run desktop:dist' (produces release/win-unpacked) or create Waymark-win32-x64/ by other means, then re-run 'bun run desktop:package'.`,
-    );
-    process.exit(1);
-  }
-  winDir = resolvedWinDir;
-  const resourcesDir = path.join(winDir, "resources");
-  const localesDir = path.join(winDir, "locales");
-  const winDirLabel = path.relative(rootDir, winDir).replace(/\\/g, "/");
-  console.log(`Using unpacked app at ${winDirLabel}/`);
+  console.log(`Waymark ${version}`);
 
   console.log("1. Building optimized renderer (dist-electron)...");
   execSync("bun run desktop:build", { cwd: rootDir, stdio: "inherit" });
 
-  console.log("2. Staging application files for ASAR...");
+  console.log("2. Preparing the unpacked app...");
+  let winDir = resolveWinDir();
+  if (!winDir) {
+    // One command from a clean checkout: produce the unpacked app here instead
+    // of failing and asking the operator to run a second command first.
+    execSync("bunx electron-builder --win --x64 dir", { cwd: rootDir, stdio: "inherit" });
+    winDir = resolveWinDir();
+  }
+  if (!winDir) {
+    console.error("electron-builder did not produce release/win-unpacked/Waymark.exe.");
+    process.exit(1);
+  }
+  const resourcesDir = path.join(winDir, "resources");
+  const localesDir = path.join(winDir, "locales");
+  const winDirLabel = path.relative(rootDir, winDir).replace(/\\/g, "/");
+  console.log(`   -> Using unpacked app at ${winDirLabel}/`);
+
+  console.log("3. Staging application files for ASAR...");
   fs.rmSync(stageDir, { recursive: true, force: true });
   fs.mkdirSync(stageDir, { recursive: true });
 
@@ -47,15 +58,13 @@ async function main() {
     recursive: true,
   });
 
-  // NOTE: this version must be kept in sync with package.json "version" and the
-  // rcedit "file-version"/"product-version" below when cutting a release.
   const appPkg = {
-    name: "waymark",
-    productName: "Waymark",
-    version: "1.0.0",
-    description: "Personal offline workspace",
-    main: "electron/main.cjs",
-    author: "Waymark",
+    name: projectPkg.name,
+    productName: projectPkg.productName,
+    version,
+    description: projectPkg.description ?? "Personal offline workspace",
+    main: projectPkg.main,
+    author: projectPkg.author,
     private: true,
   };
   fs.writeFileSync(
@@ -64,14 +73,14 @@ async function main() {
     "utf8",
   );
 
-  console.log("3. Packing resources/app.asar...");
+  console.log("4. Packing resources/app.asar...");
   const asarPath = path.join(resourcesDir, "app.asar");
   await createPackage(stageDir, asarPath);
   fs.rmSync(stageDir, { recursive: true, force: true });
   const asarSize = fs.statSync(asarPath).size;
   console.log(`   -> Packed app.asar (${(asarSize / 1024).toFixed(1)} KB)`);
 
-  console.log("4. Pruning unused Chromium locale .pak files...");
+  console.log("5. Pruning unused Chromium locale .pak files...");
   if (fs.existsSync(localesDir)) {
     const keepLocales = new Set(["en-US.pak", "en-GB.pak"]);
     let removedCount = 0;
@@ -89,27 +98,27 @@ async function main() {
     );
   }
 
-  console.log("5. Embedding icon & Windows metadata into Waymark.exe...");
+  console.log(`6. Embedding icon & Windows metadata (${winVersion}) into Waymark.exe...`);
   const exePath = path.join(winDir, "Waymark.exe");
   const iconPath = path.join(rootDir, "electron", "assets", "icon.ico");
   if (fs.existsSync(exePath) && fs.existsSync(iconPath)) {
     await rcedit(exePath, {
       icon: iconPath,
-      "file-version": "1.0.0.0",
-      "product-version": "1.0.0.0",
+      "file-version": winVersion,
+      "product-version": winVersion,
       "version-string": {
         CompanyName: "Waymark",
         FileDescription: "Waymark — Personal Offline Workspace",
         ProductName: "Waymark",
         InternalName: "Waymark",
         OriginalFilename: "Waymark.exe",
-        LegalCopyright: "Copyright © 2026 Waymark",
+        LegalCopyright: `Copyright © ${new Date().getFullYear()} Waymark`,
       },
     });
     console.log("   -> Embedded icon and version metadata into Waymark.exe");
   }
 
-  console.log("6. Building standalone portable .exe & installer .exe...");
+  console.log("7. Building standalone portable .exe & installer .exe...");
   execSync(
     `bunx electron-builder --win portable nsis --x64 --prepackaged "${winDirLabel}"`,
     { cwd: rootDir, stdio: "inherit" },

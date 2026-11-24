@@ -3,6 +3,11 @@ dist-electron/
 release/
 *.log
 
+# Session smoke/debug output from local runs
+*.err
+*.out
+*.tmp
+
 # Built Electron binaries & unpacked app (too large for GitHub; distribute via Releases)
 Waymark-Portable-x64.exe
 Waymark-Setup-x64.exe
