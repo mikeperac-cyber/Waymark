@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Upload, Bell, RefreshCw, Calendar, Monitor, Smartphone, ShieldCheck } from "lucide-react";
+import {
+  Download,
+  Upload,
+  Bell,
+  RefreshCw,
+  Calendar,
+  Monitor,
+  Smartphone,
+  ShieldCheck,
+  Copy,
+  FolderOpen,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { WorkspaceData } from "@/lib/types";
@@ -7,11 +18,12 @@ import { ACCENTS } from "@/lib/types";
 import { parseBackup, serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { parseBookmarkFile, bookmarksToLinks, exportBookmarksHtml } from "@/lib/bookmarks";
 import { today } from "@/lib/dates";
-import { bridge, desktopNotify, type BackupEntry } from "@/lib/platform";
+import { bridge, desktopNotify, type BackupEntry, type DiagnosticsInfo } from "@/lib/platform";
+import { mergeWorkspaces, describeMerge } from "@/lib/merge";
 import { ExportImportPanel } from "@/components/export-import-panel";
 import { downloadICS } from "@/lib/ical";
 import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/sync";
-import { PageHeader, Button, ConfirmDialog, inputCls, Field, Select } from "@/components/common";
+import { PageHeader, Button, Modal, inputCls, Field, Select } from "@/components/common";
 import { getWorkspaceHealth } from "@/lib/health";
 import { decryptBackup, encryptBackup, isEncryptedBackup } from "@/lib/crypto";
 
@@ -21,13 +33,32 @@ export function SettingsPage() {
   const replaceAll = useStore((s) => s.replaceAll);
   const file = useRef<HTMLInputElement>(null);
   const bookmarksImportFile = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState<WorkspaceData | null>(null);
+  const [pending, setPending] = useState<{ data: WorkspaceData; source: "file" | "snapshot" } | null>(null);
+  const [diagnostics, setDiagnostics] = useState<DiagnosticsInfo | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [freeSpace, setFreeSpace] = useState<string>("");
   const [backupCheck, setBackupCheck] = useState("");
   const [verifying, setVerifying] = useState(false);
   const desktop = bridge();
   const health = useMemo(() => getWorkspaceHealth(data), [data]);
+  const preview = useMemo(
+    () => (pending ? mergeWorkspaces(data, pending.data) : null),
+    [pending, data],
+  );
+
+  const handleMerge = () => {
+    if (!pending || !preview) return;
+    replaceAll(preview.data);
+    toast.success(`Merged: ${describeMerge(preview.stats)}`);
+    setPending(null);
+  };
+
+  const handleReplace = () => {
+    if (!pending) return;
+    replaceAll(pending.data);
+    toast.success("Workspace replaced");
+    setPending(null);
+  };
 
   const refreshBackups = async () => {
     if (!desktop?.listBackups) return;
@@ -40,6 +71,10 @@ export function SettingsPage() {
 
   useEffect(() => {
     refreshBackups();
+    void desktop
+      ?.getDiagnostics?.()
+      .then(setDiagnostics)
+      .catch(() => setDiagnostics(null));
     if (navigator?.storage?.estimate) {
       navigator.storage.estimate().then((e) => {
         const free = (e.quota ?? 0) - (e.usage ?? 0);
@@ -79,7 +114,7 @@ export function SettingsPage() {
     try {
       const text = await desktop?.readBackup?.(entry.name);
       if (!text) throw new Error("Could not read this snapshot.");
-      setPending(parseBackup(text));
+      setPending({ data: parseBackup(text), source: "snapshot" });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not restore snapshot");
     }
@@ -174,6 +209,36 @@ export function SettingsPage() {
               <span className={health.orphanedParents ? "text-destructive" : ""}>Orphaned refs: {health.orphanedParents}</span>
               <span>Untagged: {health.untagged}</span>
             </div>
+            {diagnostics && (
+              <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-border pt-3 text-xs text-muted-foreground sm:grid-cols-3">
+                <span>Items on disk: {diagnostics.itemCount ?? "unreadable"}</span>
+                <span>
+                  Workspace file:{" "}
+                  {diagnostics.dataSize === null
+                    ? "missing"
+                    : `${(diagnostics.dataSize / 1024).toFixed(1)} KB`}
+                </span>
+                <span>
+                  Last saved:{" "}
+                  {diagnostics.dataModifiedAt
+                    ? new Date(diagnostics.dataModifiedAt).toLocaleString()
+                    : "never"}
+                </span>
+                <span>
+                  Snapshots: {diagnostics.snapshots} ({(diagnostics.snapshotBytes / 1024).toFixed(1)} KB)
+                </span>
+                <span>
+                  Last write: {diagnostics.lastWriteAt ? "this session" : "none this session"}
+                </span>
+                <span>
+                  {diagnostics.portable
+                    ? "Portable profile"
+                    : diagnostics.overridden
+                      ? "Custom profile"
+                      : "Installed profile"}
+                </span>
+              </div>
+            )}
             {desktop?.listBackups && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button variant="secondary" onClick={() => void verifyNewestBackup()} disabled={verifying}>
@@ -271,7 +336,9 @@ export function SettingsPage() {
               <span>
                 Automatic snapshots
                 <span className="mt-0.5 block text-xs text-muted-foreground">
-                  Saves a rolling set of up to 10 local snapshots after workspace changes.
+                  Keeps the 10 most recent snapshots plus one per day for 30 days, taken after
+                  workspace changes. A snapshot is also written before a write that would empty the
+                  workspace.
                 </span>
               </span>
             </label>
@@ -314,7 +381,7 @@ export function SettingsPage() {
                   if (!password) return;
                   text = await decryptBackup(text, password);
                 }
-                setPending(parseBackup(text));
+                setPending({ data: parseBackup(text), source: "file" });
               } catch (error) {
                 toast.error(error instanceof Error ? error.message : "Could not import backup");
               }
@@ -596,23 +663,71 @@ export function SettingsPage() {
           </div>
         </section>
 
+        {desktop?.getDiagnostics && (
+          <section className="mb-8 border-t border-border pt-5">
+            <h2 className="mb-4 font-display text-lg font-semibold">Troubleshooting</h2>
+            <p className="mb-3 text-sm text-muted-foreground">
+              Renderer errors and failed saves are written to <code>waymark.log</code> in the data
+              folder. The diagnostics report lists versions, paths and counts only — no item content.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={async () => {
+                  try {
+                    setDiagnostics(await desktop.getDiagnostics!());
+                    toast.success("Diagnostics refreshed");
+                  } catch {
+                    toast.error("Could not read diagnostics");
+                  }
+                }}
+              >
+                <RefreshCw size={16} /> Refresh diagnostics
+              </Button>
+              <Button
+                onClick={async () => {
+                  const ok = await desktop.copyDiagnostics?.();
+                  if (ok) toast.success("Diagnostics copied to the clipboard");
+                  else toast.error("Could not copy diagnostics");
+                }}
+              >
+                <Copy size={16} /> Copy diagnostics
+              </Button>
+              <Button onClick={() => void desktop.openLogsFolder?.()}>
+                <FolderOpen size={16} /> Open data folder
+              </Button>
+            </div>
+          </section>
+        )}
+
         <ExportImportPanel />
       </div>
 
-      <ConfirmDialog
+      <Modal
         open={Boolean(pending)}
         onOpenChange={(o) => !o && setPending(null)}
-        title="Replace workspace with backup?"
-        body="Your current workspace will be replaced. Export a backup first if you want to keep it."
-        confirmLabel="Import backup"
-        onConfirm={() => {
-          if (pending) {
-            replaceAll(pending);
-            toast.success("Workspace restored");
-          }
-          setPending(null);
-        }}
-      />
+        title={pending?.source === "snapshot" ? "Restore this snapshot" : "Import this backup"}
+      >
+        <p className="text-sm text-muted-foreground">
+          Merging keeps what you already have and adds anything newer from the{" "}
+          {pending?.source === "snapshot" ? "snapshot" : "file"}. Nothing is deleted by a merge.
+        </p>
+        {preview && <p className="mt-2 text-sm">{describeMerge(preview.stats)}</p>}
+        <p className="mt-3 text-xs text-muted-foreground">
+          Replacing discards your current workspace first. Your preferences on this machine are kept
+          either way, and a snapshot of the current workspace is written before a replacement.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <Button variant="ghost" onClick={() => setPending(null)}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={handleReplace}>
+            Replace workspace
+          </Button>
+          <Button variant="primary" onClick={handleMerge}>
+            Merge into workspace
+          </Button>
+        </div>
+      </Modal>
     </>
   );
 }

@@ -16,6 +16,7 @@ import { LinksPage } from "@/routes/links";
 import { SearchPage } from "@/routes/search";
 import "@/styles.css";
 import { pageHead } from "@/lib/page-head";
+import { installErrorReporting } from "@/lib/diagnostics";
 
 const ToolsPage = lazy(() => import("@/routes/tools").then((m) => ({ default: m.ToolsPage })));
 const ToolPage = lazy(() => import("@/routes/tools.$toolId").then((m) => ({ default: m.ToolPage })));
@@ -226,4 +227,5 @@ declare module "@tanstack/react-router" {
 }
 
 const target = document.getElementById("root");
+installErrorReporting();
 if (target) createRoot(target).render(<RouterProvider router={router} />);

@@ -43,6 +43,25 @@ export function normalizeReadResult(v: unknown): ReadWorkspaceResult {
   return { ok: true, value: null };
 }
 
+export interface DiagnosticsInfo {
+  appVersion: string;
+  electron: string;
+  chrome: string;
+  node: string;
+  platform: string;
+  portable: boolean;
+  overridden: boolean;
+  userDataDir: string;
+  dataFile: string;
+  dataSize: number | null;
+  dataModifiedAt: string | null;
+  itemCount: number | null;
+  snapshots: number;
+  snapshotBytes: number;
+  newestSnapshotAt: string | null;
+  lastWriteAt: string | null;
+}
+
 export interface WaymarkBridge {
   isElectron: true;
   readWorkspace: () => ReadWorkspaceResult | string | null;
@@ -75,6 +94,11 @@ export interface WaymarkBridge {
   startClipboardPoll?: () => Promise<boolean>;
   stopClipboardPoll?: () => Promise<boolean>;
   onClipboardContent?: (cb: (text: string) => void) => () => void;
+  /** Forward a renderer error into the main-process log (desktop only). */
+  logError?: (message: string) => void;
+  getDiagnostics?: () => Promise<DiagnosticsInfo>;
+  openLogsFolder?: () => Promise<boolean>;
+  copyDiagnostics?: () => Promise<boolean>;
 }
 
 declare global {
