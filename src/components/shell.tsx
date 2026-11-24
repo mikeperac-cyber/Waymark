@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Command } from "cmdk";
+import { parseDeepLink } from "@/lib/protocol";
 import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
 import {
@@ -961,8 +962,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     const b = bridge();
     if (!b) return;
-    return b.onOpenUrl((url) => {
-      setPendingUrl(url);
+    return b.onOpenUrl((link) => {
+      // A `waymark:add?url=…` deep link from the protocol handler carries the
+      // URL to capture; a bare URL (command line / second instance) is already it.
+      setPendingUrl(parseDeepLink(link) ?? link);
       setDialog("link");
     });
   }, []);

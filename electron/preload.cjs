@@ -35,4 +35,8 @@ contextBridge.exposeInMainWorld("waymark", {
   startClipboardPoll: () => ipcRenderer.invoke("clipboard-poll:start"),
   stopClipboardPoll: () => ipcRenderer.invoke("clipboard-poll:stop"),
   onClipboardContent: (cb) => listen("clipboard:new-content", cb),
+  logError: (message) => ipcRenderer.send("diagnostics:log", message),
+  getDiagnostics: () => ipcRenderer.invoke("diagnostics:get"),
+  openLogsFolder: () => ipcRenderer.invoke("diagnostics:open-logs"),
+  copyDiagnostics: () => ipcRenderer.invoke("diagnostics:copy"),
 });

@@ -2,17 +2,37 @@ const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImag
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
+const { validateWorkspaceJson, countWorkspaceItems, isDestructiveWipe } = require("./lib/payload.cjs");
+const { backupFileName, preWipeFileName, isSnapshotName, selectBackupsToDelete } = require("./lib/rotation.cjs");
+const { extractUrlArg, extractProtocolUrl } = require("./lib/argv.cjs");
+const { resolveUserData } = require("./lib/paths.cjs");
+const { formatDiagnostics } = require("./lib/diagnostics.cjs");
+
+const MAX_LOG_BYTES = 512 * 1024;
+
+function logFilePath() {
+  return path.join(app.getPath("userData"), "waymark.log");
+}
 
 // Bounded diagnostic log: stderr plus a file under userData (no console is
 // attached when the packaged portable .exe is launched from a shortcut).
 function logError(message) {
-  console.error(message);
+  const line = `[${new Date().toISOString()}] ${message}`;
+  console.error(line);
   try {
-    const logPath = path.join(app.getPath("userData"), "waymark.log");
+    const logPath = logFilePath();
     try {
-      if (fs.existsSync(logPath) && fs.statSync(logPath).size > 512 * 1024) fs.truncateSync(logPath, 0);
+      if (fs.existsSync(logPath) && fs.statSync(logPath).size > MAX_LOG_BYTES) {
+        // Rotate rather than truncate: the crash that fills the log is usually
+        // the one worth reading, and truncation destroyed it.
+        const rotated = `${logPath}.1`;
+        try {
+          fs.unlinkSync(rotated);
+        } catch {}
+        fs.renameSync(logPath, rotated);
+      }
     } catch {}
-    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${message}\n`, "utf8");
+    fs.appendFileSync(logPath, `${line}\n`, "utf8");
   } catch {}
 }
 
@@ -36,6 +56,8 @@ let latestPersistedPayload = null;
 let latestQueuedPayload = null;
 let writeChain = Promise.resolve(true);
 let tmpCounter = 0;
+let lastWriteAt = null;
+let userDataLocation = { dir: null, portable: false, overridden: false };
 const documentFileTypes = {
   ".docx": {
     format: "docx",
@@ -51,19 +73,21 @@ const documentFileTypes = {
 };
 
 app.setName("Waymark");
-// Opt-in profile override for clean-profile testing and portable use.
-if (process.env.WAYMARK_USER_DATA) {
-  app.setPath("userData", process.env.WAYMARK_USER_DATA);
+// Opt-in profile override for clean-profile testing, then the portable profile.
+userDataLocation = resolveUserData(app.getPath("userData"));
+if (userDataLocation.dir !== app.getPath("userData")) {
+  app.setPath("userData", userDataLocation.dir);
 }
 if (process.platform === "win32") {
   app.setAppUserModelId("com.waymark.desktop");
 }
 
-function extractUrlArg(argv) {
-  for (const arg of argv.slice(1)) {
-    if (/^https?:\/\/\S+/i.test(arg)) return arg;
-  }
-  return null;
+function backupsDirectory() {
+  return path.join(app.getPath("userData"), "backups");
+}
+
+function stampNow() {
+  return new Date().toISOString().replace(/[:.]/g, "-");
 }
 
 function tmpPathFor(targetPath) {
@@ -71,17 +95,112 @@ function tmpPathFor(targetPath) {
   return `${targetPath}.${process.pid}-${tmpCounter}.tmp`;
 }
 
-function validateWorkspaceJson(value) {
-  if (typeof value !== "string" || value.length === 0 || value.length > 50 * 1024 * 1024) {
-    throw new Error("Invalid workspace payload");
+function dispatchOpenTarget(value) {
+  if (!window || window.isDestroyed()) return;
+  window.show();
+  if (window.isMinimized()) window.restore();
+  window.focus();
+  window.webContents.send("url:open", value);
+}
+
+/** Send whichever link argv carries: a `waymark:` deep link wins over a bare URL. */
+function dispatchOpenArgv(argv) {
+  const protocolUrl = extractProtocolUrl(argv);
+  if (protocolUrl) {
+    dispatchOpenTarget(protocolUrl);
+    return;
   }
-  const parsed = JSON.parse(value);
-  const data = parsed && typeof parsed === "object" && parsed.data ? parsed.data : parsed;
-  if (!data || typeof data !== "object") throw new Error("Invalid workspace payload");
-  for (const key of ["links", "tools", "tasks", "notes", "reminders", "docs"]) {
-    if (!Array.isArray(data[key])) throw new Error("Invalid workspace payload");
+  const url = extractUrlArg(argv);
+  if (url) dispatchOpenTarget(url);
+}
+
+function registerProtocolHandler() {
+  try {
+    if (process.defaultApp && process.argv.length >= 2) {
+      // Development: point the protocol at this checkout rather than electron.exe.
+      app.setAsDefaultProtocolClient("waymark", process.execPath, [path.resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient("waymark");
+    }
+  } catch (err) {
+    logError(`[waymark] protocol registration failed: ${err && err.message}`);
   }
 }
+
+/* ---------- Snapshots ---------- */
+
+function writeSnapshotSync(dir, name, value) {
+  fs.mkdirSync(dir, { recursive: true });
+  const target = path.join(dir, name);
+  const tmpPath = tmpPathFor(target);
+  const fd = fs.openSync(tmpPath, "w");
+  try {
+    fs.writeFileSync(fd, value, "utf8");
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    fs.renameSync(tmpPath, target);
+  } catch {
+    fs.copyFileSync(tmpPath, target);
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {}
+  }
+}
+
+/** Delete snapshots the layered retention policy no longer needs. */
+async function pruneBackups(dir) {
+  try {
+    const entries = await fsp.readdir(dir);
+    const snapshots = [];
+    for (const name of entries) {
+      if (!isSnapshotName(name)) continue;
+      try {
+        const stat = await fsp.stat(path.join(dir, name));
+        snapshots.push({ name, mtime: stat.mtimeMs });
+      } catch {}
+    }
+    for (const stale of selectBackupsToDelete(snapshots)) {
+      await fsp.unlink(path.join(dir, stale.name)).catch(() => {});
+    }
+  } catch (err) {
+    logError(`[waymark] snapshot pruning failed: ${err && err.message}`);
+  }
+}
+
+function previousPayload(dataPath) {
+  if (latestPersistedPayload !== null) return latestPersistedPayload;
+  try {
+    return fs.readFileSync(dataPath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * If this write would empty the workspace, keep the current file as a
+ * quarantine snapshot before it is replaced. A legitimate "clear everything"
+ * still succeeds — but the data is recoverable afterwards.
+ */
+function quarantineBeforeWipe(dataPath, nextValue) {
+  const previous = previousPayload(dataPath);
+  if (!isDestructiveWipe(previous, nextValue)) return false;
+  try {
+    const dir = backupsDirectory();
+    const name = preWipeFileName(stampNow(), (n) => fs.existsSync(path.join(dir, n)));
+    writeSnapshotSync(dir, name, previous);
+    logError(`[waymark] quarantined a pre-wipe snapshot: ${name}`);
+    void pruneBackups(dir);
+    return true;
+  } catch (err) {
+    logError(`[waymark] pre-wipe snapshot failed: ${err && err.message}`);
+    return false;
+  }
+}
+
+/* ---------- Workspace IO ---------- */
 
 function writeWorkspaceSync(dataPath, value) {
   let tmpPath = null;
@@ -91,6 +210,7 @@ function writeWorkspaceSync(dataPath, value) {
     logError(`[waymark] workspace write rejected (invalid payload): ${err && err.message}`);
     return { ok: false, reason: "invalid-payload" };
   }
+  quarantineBeforeWipe(dataPath, value);
   try {
     fs.mkdirSync(path.dirname(dataPath), { recursive: true });
     tmpPath = tmpPathFor(dataPath);
@@ -112,6 +232,7 @@ function writeWorkspaceSync(dataPath, value) {
     latestPersistedPayload = value;
     // Invalidate any in-flight async write carrying an older payload.
     latestQueuedPayload = value;
+    lastWriteAt = new Date().toISOString();
     return { ok: true };
   } catch (err) {
     if (tmpPath) {
@@ -131,6 +252,7 @@ function queueWorkspaceWrite(dataPath, value) {
     logError(`[waymark] async workspace write rejected (invalid payload): ${err && err.message}`);
     return Promise.resolve({ ok: false, reason: "invalid-payload" });
   }
+  quarantineBeforeWipe(dataPath, value);
   latestQueuedPayload = value;
   writeChain = writeChain.then(async () => {
     // Coalesce intermediate writes if a newer payload arrived while waiting
@@ -158,6 +280,7 @@ function queueWorkspaceWrite(dataPath, value) {
         await fsp.unlink(tmpPath).catch(() => {});
       }
       latestPersistedPayload = value;
+      lastWriteAt = new Date().toISOString();
       return { ok: true };
     } catch (err) {
       if (tmpPath) await fsp.unlink(tmpPath).catch(() => {});
@@ -192,6 +315,61 @@ function saveWindowState(statePath, win) {
   } catch {}
 }
 
+async function diagnosticsInfo() {
+  const userDataDir = app.getPath("userData");
+  const dataFile = path.join(userDataDir, "workspace.json");
+  let dataSize = null;
+  let dataModifiedAt = null;
+  let payload = latestPersistedPayload;
+  try {
+    const stat = await fsp.stat(dataFile);
+    dataSize = stat.size;
+    dataModifiedAt = stat.mtime.toISOString();
+  } catch {}
+  if (payload === null) {
+    try {
+      payload = await fsp.readFile(dataFile, "utf8");
+    } catch {}
+  }
+  const itemCount = payload === null ? null : countWorkspaceItems(payload);
+
+  let snapshots = 0;
+  let snapshotBytes = 0;
+  let newestSnapshotAt = null;
+  try {
+    const dir = backupsDirectory();
+    for (const name of await fsp.readdir(dir)) {
+      if (!isSnapshotName(name)) continue;
+      try {
+        const stat = await fsp.stat(path.join(dir, name));
+        snapshots += 1;
+        snapshotBytes += stat.size;
+        const iso = stat.mtime.toISOString();
+        if (!newestSnapshotAt || iso > newestSnapshotAt) newestSnapshotAt = iso;
+      } catch {}
+    }
+  } catch {}
+
+  return {
+    appVersion: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: `${process.platform} ${process.arch}`,
+    portable: userDataLocation.portable,
+    overridden: userDataLocation.overridden,
+    userDataDir,
+    dataFile,
+    dataSize,
+    dataModifiedAt,
+    itemCount,
+    snapshots,
+    snapshotBytes,
+    newestSnapshotAt,
+    lastWriteAt,
+  };
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -200,8 +378,7 @@ if (!app.requestSingleInstanceLock()) {
     window.show();
     if (window.isMinimized()) window.restore();
     window.focus();
-    const url = extractUrlArg(argv);
-    if (url) window.webContents.send("url:open", url);
+    dispatchOpenArgv(argv);
   });
 
   app.on("before-quit", () => {
@@ -215,6 +392,8 @@ if (!app.requestSingleInstanceLock()) {
     const userDataDir = app.getPath("userData");
     const dataPath = path.join(userDataDir, "workspace.json");
     const statePath = path.join(userDataDir, "window-state.json");
+
+    registerProtocolHandler();
 
     ipcMain.on("workspace:read", (event) => {
       if (latestPersistedPayload !== null) {
@@ -245,19 +424,14 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     /* ---------- Automatic backups (rolling snapshots) ---------- */
-    const backupsDir = path.join(userDataDir, "backups");
-    const BACKUP_KEEP = 10;
     let backupChain = Promise.resolve(true);
 
     async function writeBackup(value) {
-      await fsp.mkdir(backupsDir, { recursive: true });
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      let backupPath = path.join(backupsDir, `workspace-${stamp}.json`);
-      let suffix = 1;
-      while (fs.existsSync(backupPath)) {
-        backupPath = path.join(backupsDir, `workspace-${stamp}-${suffix++}.json`);
-      }
-      const tmpPath = tmpPathFor(backupPath);
+      const dir = backupsDirectory();
+      await fsp.mkdir(dir, { recursive: true });
+      const name = backupFileName(stampNow(), (n) => fs.existsSync(path.join(dir, n)));
+      const target = path.join(dir, name);
+      const tmpPath = tmpPathFor(target);
       const handle = await fsp.open(tmpPath, "w");
       try {
         await handle.writeFile(value, "utf8");
@@ -265,21 +439,8 @@ if (!app.requestSingleInstanceLock()) {
       } finally {
         await handle.close();
       }
-      await fsp.rename(tmpPath, backupPath);
-      const entries = await fsp.readdir(backupsDir);
-      const snapshots = [];
-      for (const name of entries) {
-        if (!name.startsWith("workspace-") || !name.endsWith(".json")) continue;
-        try {
-          const stat = await fsp.stat(path.join(backupsDir, name));
-          snapshots.push({ name, mtime: stat.mtimeMs });
-        } catch {}
-      }
-      snapshots.sort((a, b) => a.mtime - b.mtime);
-      while (snapshots.length > BACKUP_KEEP) {
-        const oldest = snapshots.shift();
-        if (oldest) await fsp.unlink(path.join(backupsDir, oldest.name)).catch(() => {});
-      }
+      await fsp.rename(tmpPath, target);
+      await pruneBackups(dir);
       return true;
     }
 
@@ -291,12 +452,12 @@ if (!app.requestSingleInstanceLock()) {
         return { ok: false, reason: "invalid-payload" };
       }
       backupChain = backupChain
-        .then(async (v) => {
+        .then(async () => {
           await writeBackup(value);
           return { ok: true };
         })
         .catch((err) => {
-          logError(`[waymark] backup write failed: ${err && err.message} ${err && err.code} ${backupsDir}`);
+          logError(`[waymark] backup write failed: ${err && err.message} ${err && err.code} ${backupsDirectory()}`);
           return { ok: false, reason: "io-error" };
         });
       return backupChain;
@@ -304,11 +465,12 @@ if (!app.requestSingleInstanceLock()) {
 
     ipcMain.handle("backup:list", async () => {
       try {
-        const entries = await fsp.readdir(backupsDir);
+        const dir = backupsDirectory();
+        const entries = await fsp.readdir(dir);
         const list = [];
-        for (const name of entries.filter((f) => f.startsWith("workspace-") && f.endsWith(".json")).sort().reverse()) {
+        for (const name of entries.filter((f) => isSnapshotName(f)).sort().reverse()) {
           try {
-            const stat = await fsp.stat(path.join(backupsDir, name));
+            const stat = await fsp.stat(path.join(dir, name));
             list.push({ name, createdAt: stat.mtime.toISOString(), size: stat.size });
           } catch {}
         }
@@ -321,9 +483,35 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle("backup:read", async (_event, name) => {
       try {
         if (typeof name !== "string" || !/^workspace-[\w-]+\.json$/.test(name)) return null;
-        return await fsp.readFile(path.join(backupsDir, name), "utf8");
+        return await fsp.readFile(path.join(backupsDirectory(), name), "utf8");
       } catch {
         return null;
+      }
+    });
+
+    /* ---------- Diagnostics ---------- */
+    ipcMain.on("diagnostics:log", (_event, message) => {
+      if (typeof message !== "string" || message.length === 0) return;
+      logError(`[renderer] ${message.slice(0, 8000)}`);
+    });
+
+    ipcMain.handle("diagnostics:get", () => diagnosticsInfo());
+
+    ipcMain.handle("diagnostics:open-logs", async () => {
+      try {
+        return (await shell.openPath(app.getPath("userData"))) === "";
+      } catch {
+        return false;
+      }
+    });
+
+    ipcMain.handle("diagnostics:copy", async () => {
+      try {
+        clipboard.writeText(formatDiagnostics(await diagnosticsInfo()));
+        return true;
+      } catch (err) {
+        logError(`[waymark] diagnostics copy failed: ${err && err.message}`);
+        return false;
       }
     });
 
@@ -487,8 +675,7 @@ if (!app.requestSingleInstanceLock()) {
     window.once("ready-to-show", () => {
       if (initialState.maximized) window.maximize();
       window.show();
-      const startupUrl = extractUrlArg(process.argv);
-      if (startupUrl) window.webContents.send("url:open", startupUrl);
+      dispatchOpenArgv(process.argv);
     });
 
     window.on("close", (event) => {
@@ -516,6 +703,14 @@ if (!app.requestSingleInstanceLock()) {
         }
       });
     }
+
+    // A renderer that dies is invisible in the main-process log without this.
+    window.webContents.on("render-process-gone", (_event, details) => {
+      logError(`[waymark] renderer gone: ${details && details.reason} (exit ${details && details.exitCode})`);
+    });
+    window.on("unresponsive", () => {
+      logError("[waymark] window unresponsive");
+    });
 
     const external = (url) => {
       try {

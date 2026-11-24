@@ -67,6 +67,14 @@
     "directories": {
       "output": "release"
     },
+    "protocols": [
+      {
+        "name": "Waymark link capture",
+        "schemes": [
+          "waymark"
+        ]
+      }
+    ],
     "win": {
       "icon": "electron/assets/icon.ico",
       "target": [
