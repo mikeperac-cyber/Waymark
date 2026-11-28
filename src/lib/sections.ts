@@ -10,7 +10,7 @@
  * the sidebar by colour instead of by text.
  */
 
-export type SectionId = "overview" | "capture" | "plan" | "write" | "curate" | "system" | "focus" | "review";
+export type SectionId = "overview" | "capture" | "plan" | "write" | "curate" | "system" | "focus" | "review" | "ai";
 
 export type SectionRoute = {
   /** Router path, e.g. "/tasks". */
@@ -101,6 +101,17 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    id: "ai",
+    label: "Intelligence",
+    hint: "Bring-your-own-key AI, on your terms",
+    hue: "var(--section-write)",
+    railHue: "var(--section-write-railed)",
+    purpose: "Ten AI features wired to your own provider key — nothing runs until you ask.",
+    routes: [
+      { to: "/ai", label: "AI Studio", keywords: "ai assistant copilot chat summarize tag plan digest write byok" },
+    ],
+  },
+  {
     id: "system",
     label: "System",
     hint: "Upkeep",
@@ -123,7 +134,7 @@ export const SECTIONS: Section[] = [
         routes: [
       { to: "/focus", label: "Focus Mode", keywords: "pomodoro timer deep work timebox" },
       { to: "/habits", label: "Habits", keywords: "daily checkin streak routine" },
-    ],
+    ],
   },
   {
     id: "review",

@@ -1,0 +1,39 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck and unit tests
+        run: bun run ci
+
+      - name: Build and package the installer
+        run: bun run desktop:package
+
+      - name: Install the package and smoke the installed app
+        run: bun scripts/verify-package.mjs
+
+      - name: Keep the installer and portable exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: waymark-windows
+          if-no-files-found: error
+          path: |
+            Waymark-Setup-x64.exe
+            Waymark-Portable-x64.exe

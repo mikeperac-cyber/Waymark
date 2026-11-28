@@ -32,6 +32,17 @@ async function main() {
 
   console.log("2. Preparing the unpacked app...");
   let winDir = resolveWinDir();
+  const expectedElectron = projectPkg.build && projectPkg.build.electronVersion;
+  if (winDir && expectedElectron) {
+    // Reusing an older release/win-unpacked would ship its Electron runtime (and
+    // its Chromium security fixes) instead of the version package.json asks for.
+    const stampFile = path.join(winDir, "version");
+    const present = fs.existsSync(stampFile) ? fs.readFileSync(stampFile, "utf8").trim() : "";
+    if (present && present !== expectedElectron) {
+      console.log(`   -> Unpacked Electron ${present} != ${expectedElectron}; rebuilding it`);
+      winDir = null;
+    }
+  }
   if (!winDir) {
     // One command from a clean checkout: produce the unpacked app here instead
     // of failing and asking the operator to run a second command first.

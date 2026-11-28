@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage, globalShortcut, dialog, clipboard } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, Notification, Tray, Menu, nativeImage, globalShortcut, dialog, clipboard, safeStorage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -7,6 +7,7 @@ const { backupFileName, preWipeFileName, isSnapshotName, selectBackupsToDelete }
 const { extractUrlArg, extractProtocolUrl } = require("./lib/argv.cjs");
 const { resolveUserData } = require("./lib/paths.cjs");
 const { formatDiagnostics } = require("./lib/diagnostics.cjs");
+const ai = require("./lib/ai.cjs");
 
 const MAX_LOG_BYTES = 512 * 1024;
 
@@ -511,6 +512,77 @@ if (!app.requestSingleInstanceLock()) {
         return true;
       } catch (err) {
         logError(`[waymark] diagnostics copy failed: ${err && err.message}`);
+        return false;
+      }
+    });
+
+    /* ---------- BYOK AI (requests leave from the main process) ---------- */
+    // Keys live encrypted in ai-keys.json, never in workspace.json — backups
+    // and exports must not carry credentials.
+    const aiKeysFile = ai.keysPath(userDataDir);
+
+    /**
+     * AIError is the expected surface (bad key, rate limit, timeout, bad model):
+     * the UI shows it inline. Only real defects belong in the log, otherwise
+     * every missing key would look like a crash after a restart.
+     */
+    const aiFailure = (err) => {
+      const message = err && err.message ? err.message : "The AI request failed.";
+      if (!(err instanceof ai.AIError)) {
+        // Google puts the key in the query string; never let it reach the log.
+        logError(`[waymark] ai request failed: ${message.replace(/([?&]key=)[^&\s]+/gi, "$1[redacted]")}`);
+      }
+      return { ok: false, error: message };
+    };
+
+    ipcMain.handle("ai:chat", async (event, payload) => {
+      try {
+        const providerId = payload && typeof payload.providerId === "string" ? payload.providerId : "";
+        const requestId = payload && typeof payload.requestId === "string" ? payload.requestId : "";
+        const key = await ai.getKey(aiKeysFile, safeStorage, providerId);
+        // Deltas are pushed to the window that asked, keyed by requestId, so a
+        // second window or a cancelled request cannot receive another's text.
+        const onDelta = requestId
+          ? (text) => {
+              try {
+                if (!event.sender.isDestroyed()) event.sender.send("ai:delta", { requestId, text });
+              } catch {}
+            }
+          : undefined;
+        return await ai.chat(payload, key, { onDelta, requestId });
+      } catch (err) {
+        return aiFailure(err);
+      }
+    });
+
+    ipcMain.handle("ai:cancel", (_event, requestId) => ai.cancel(requestId));
+
+    ipcMain.handle("ai:models", async (_event, payload) => {
+      try {
+        const providerId = payload && typeof payload.providerId === "string" ? payload.providerId : "";
+        const key = await ai.getKey(aiKeysFile, safeStorage, providerId);
+        return await ai.listModels(payload, key);
+      } catch (err) {
+        return aiFailure(err);
+      }
+    });
+
+    ipcMain.handle("ai:key-status", () => ai.keyStatus(aiKeysFile));
+
+    ipcMain.handle("ai:key-set", async (_event, providerId, key) => {
+      try {
+        return await ai.setKey(aiKeysFile, safeStorage, providerId, key);
+      } catch (err) {
+        logError(`[waymark] ai key save failed: ${err && err.message}`);
+        return false;
+      }
+    });
+
+    ipcMain.handle("ai:key-clear", (_event, providerId) => {
+      try {
+        return ai.clearKey(aiKeysFile, providerId);
+      } catch (err) {
+        logError(`[waymark] ai key clear failed: ${err && err.message}`);
         return false;
       }
     });

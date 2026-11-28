@@ -62,6 +62,26 @@ export interface DiagnosticsInfo {
   lastWriteAt: string | null;
 }
 
+/** AI request handed to the main process (see electron/lib/ai.cjs). */
+export interface AIChatRequest {
+  providerId: string;
+  model: string;
+  baseUrl: string;
+  temperature: number;
+  maxTokens: number;
+  messages: { role: "system" | "user" | "assistant"; content: string }[];
+  /** Set when the caller wants streamed deltas on this id (and can cancel it). */
+  requestId?: string;
+}
+
+export type AIUsage = { inputTokens: number; outputTokens: number } | null;
+
+export type AIChatResponse =
+  | { ok: true; text: string; usage?: AIUsage; streamed?: boolean }
+  | { ok: false; error: string };
+
+export type AIModelsResponse = { ok: true; models: string[] } | { ok: false; error: string };
+
 export interface WaymarkBridge {
   isElectron: true;
   readWorkspace: () => ReadWorkspaceResult | string | null;
@@ -97,6 +117,13 @@ export interface WaymarkBridge {
   /** Forward a renderer error into the main-process log (desktop only). */
   logError?: (message: string) => void;
   getDiagnostics?: () => Promise<DiagnosticsInfo>;
+  aiChat?: (request: AIChatRequest) => Promise<AIChatResponse>;
+  aiCancel?: (requestId: string) => Promise<boolean>;
+  aiModels?: (request: { providerId: string; baseUrl: string }) => Promise<AIModelsResponse>;
+  onAiDelta?: (cb: (payload: { requestId: string; text: string }) => void) => () => void;
+  aiKeyStatus?: () => Promise<Record<string, boolean>>;
+  aiSetKey?: (providerId: string, key: string) => Promise<boolean>;
+  aiClearKey?: (providerId: string) => Promise<boolean>;
   openLogsFolder?: () => Promise<boolean>;
   copyDiagnostics?: () => Promise<boolean>;
 }

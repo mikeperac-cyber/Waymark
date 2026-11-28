@@ -10,20 +10,36 @@ import {
   ShieldCheck,
   Copy,
   FolderOpen,
+  Sparkles,
+  KeyRound,
+  Trash2,
+  PlugZap,
 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
-import type { WorkspaceData } from "@/lib/types";
+import type { AISettings, WorkspaceData } from "@/lib/types";
+import {
+  AI_PROVIDERS,
+  cloudProviders,
+  defaultModelFor,
+  getProvider,
+  localProviders,
+  modelSuggestions,
+  resolvedBaseUrl,
+} from "@/lib/ai/providers";
+import { AI_FEATURES } from "@/lib/ai/features";
+import { describeUsage, usageSummary } from "@/lib/ai/ledger";
 import { ACCENTS } from "@/lib/types";
 import { parseBackup, serializeWorkspace, downloadTextFile } from "@/lib/backup";
 import { parseBookmarkFile, bookmarksToLinks, exportBookmarksHtml } from "@/lib/bookmarks";
 import { today } from "@/lib/dates";
-import { bridge, desktopNotify, type BackupEntry, type DiagnosticsInfo } from "@/lib/platform";
+import { bridge, desktopNotify, openUrl, type BackupEntry, type DiagnosticsInfo } from "@/lib/platform";
 import { mergeWorkspaces, describeMerge } from "@/lib/merge";
 import { ExportImportPanel } from "@/components/export-import-panel";
 import { downloadICS } from "@/lib/ical";
 import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/sync";
-import { PageHeader, Button, Modal, inputCls, Field, Select } from "@/components/common";
+import { PageHeader, Button, Modal, inputCls, Field, Select, btnSecondary } from "@/components/common";
 import { getWorkspaceHealth } from "@/lib/health";
 import { decryptBackup, encryptBackup, isEncryptedBackup } from "@/lib/crypto";
 
@@ -39,7 +55,76 @@ export function SettingsPage() {
   const [freeSpace, setFreeSpace] = useState<string>("");
   const [backupCheck, setBackupCheck] = useState("");
   const [verifying, setVerifying] = useState(false);
+  const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
+  const [keyDraft, setKeyDraft] = useState("");
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const desktop = bridge();
+  const ai = data.settings.ai;
+  const aiProvider = getProvider(ai.providerId);
+  const updateAi = (patch: Partial<AISettings>) =>
+    updateSettings({ ai: { ...data.settings.ai, ...patch } });
+
+  const refreshKeyStatus = async () => {
+    try {
+      const status = await desktop?.aiKeyStatus?.();
+      if (status) setKeyStatus(status);
+    } catch {
+      setKeyStatus({});
+    }
+  };
+
+  const saveKey = async () => {
+    const key = keyDraft.trim();
+    if (!key) return;
+    const ok = await desktop?.aiSetKey?.(ai.providerId, key);
+    if (ok) {
+      setKeyDraft("");
+      await refreshKeyStatus();
+      toast.success(`Key saved for ${aiProvider?.label ?? ai.providerId}.`);
+    } else {
+      toast.error("Could not save that key. Try again from the desktop app.");
+    }
+  };
+
+  const clearKey = async () => {
+    const ok = await desktop?.aiClearKey?.(ai.providerId);
+    await refreshKeyStatus();
+    if (ok) toast.success("Key removed.");
+  };
+
+  const testConnection = async () => {
+    if (!desktop?.aiChat) {
+      toast.error("AI requests need the desktop app.");
+      return;
+    }
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const result = await desktop.aiChat({
+        providerId: ai.providerId,
+        model: ai.model,
+        baseUrl: resolvedBaseUrl(ai.providerId, ai.baseUrl),
+        temperature: 0,
+        maxTokens: 64,
+        messages: [
+          { role: "system", content: "You are a connection test. Answer in three words or fewer." },
+          { role: "user", content: "Say: connected" },
+        ],
+      });
+      if (result.ok) {
+        setTestResult({ ok: true, text: `Connected — the model replied: “${result.text.slice(0, 120)}”` });
+      } else {
+        setTestResult({ ok: false, text: result.error });
+      }
+    } catch (error) {
+      setTestResult({ ok: false, text: error instanceof Error ? error.message : "Connection failed." });
+    } finally {
+      setTesting(false);
+    }
+  };
   const health = useMemo(() => getWorkspaceHealth(data), [data]);
   const preview = useMemo(
     () => (pending ? mergeWorkspaces(data, pending.data) : null),
@@ -71,6 +156,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     refreshBackups();
+    void refreshKeyStatus();
     void desktop
       ?.getDiagnostics?.()
       .then(setDiagnostics)
@@ -445,6 +531,272 @@ export function SettingsPage() {
               </select>
             </Field>
           </div>
+        </section>
+
+        <section className="mb-8 border-t border-border pt-5">
+          <div className="mb-1 flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-signal" />
+            <h2 className="font-display text-lg font-semibold">AI &amp; providers (bring your own key)</h2>
+          </div>
+          <p className="mb-4 text-sm text-muted-foreground">
+            Ten features across Waymark — copilot, smart capture, summaries and tags, task breakdowns,
+            tool verdicts, weekly digests, related items, journal reflection, day planning and writing.
+            Requests go straight from this computer to the provider you choose. Nothing runs until you
+            press a button. Keys are kept in the app data folder, encrypted with the Windows keychain,
+            and are never written into workspace backups or exports.
+          </p>
+          {!desktop?.aiChat && (
+            <p className="mb-4 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-xs text-warning">
+              AI requests need the Waymark desktop app. Preferences below are still saved.
+            </p>
+          )}
+          <label className="mb-4 flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              checked={ai.enabled}
+              onChange={(e) => updateAi({ enabled: e.target.checked })}
+            />
+            <span>
+              Enable AI features
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                Off by default. Turning this off hides every AI action without deleting your key.
+              </span>
+            </span>
+          </label>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Provider">
+              <select
+                className={inputCls}
+                value={ai.providerId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setTestResult(null);
+                  updateAi({ providerId: id, model: defaultModelFor(id), baseUrl: "" });
+                }}
+              >
+                <optgroup label="Local (nothing leaves your machine)">
+                  {localProviders().map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Cloud providers">
+                  {cloudProviders().map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+              {aiProvider && <p className="mt-1 text-xs text-muted-foreground">{aiProvider.hint}</p>}
+            </Field>
+
+            <Field label="Model">
+              <input
+                className={inputCls}
+                list="ai-model-suggestions"
+                value={ai.model}
+                placeholder={aiProvider?.defaultModel || "model-name"}
+                onChange={(e) => updateAi({ model: e.target.value })}
+              />
+              <datalist id="ai-model-suggestions">
+                {[...new Set([...modelSuggestions(ai.providerId), ...discoveredModels])].map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                <span>Any model id your provider accepts.</span>
+                <button
+                  type="button"
+                  className="underline hover:text-foreground"
+                  disabled={loadingModels || !desktop?.aiModels}
+                  onClick={() => {
+                    if (!desktop?.aiModels) return;
+                    setLoadingModels(true);
+                    void desktop
+                      .aiModels({ providerId: ai.providerId, baseUrl: resolvedBaseUrl(ai.providerId, ai.baseUrl) })
+                      .then((result) => {
+                        if (result.ok) {
+                          setDiscoveredModels(result.models);
+                          toast.success(`Found ${result.models.length} models`);
+                        } else {
+                          toast.error(result.error);
+                        }
+                      })
+                      .finally(() => setLoadingModels(false));
+                  }}
+                >
+                  {loadingModels ? "Loading…" : "Load models from provider"}
+                </button>
+              </p>
+            </Field>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <Field label={aiProvider?.baseUrl ? "Base URL (optional override)" : "Base URL (required)"}>
+              <input
+                className={inputCls}
+                value={ai.baseUrl}
+                placeholder={aiProvider?.baseUrl || "https://your-host/v1"}
+                onChange={(e) => updateAi({ baseUrl: e.target.value })}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                {aiProvider?.baseUrl
+                  ? `Leave empty to use ${aiProvider.baseUrl}.`
+                  : "For Azure use the resource endpoint; for custom servers include /v1."}
+              </p>
+            </Field>
+            <Field label={aiProvider?.requiresKey === false ? "API key (optional)" : "API key"}>
+              <div className="flex gap-2">
+                <input
+                  className={inputCls}
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={keyDraft}
+                  placeholder={keyStatus[ai.providerId] ? "•••••••• saved — enter a new key to replace" : "Paste the provider's key"}
+                  onChange={(e) => setKeyDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void saveKey();
+                    }
+                  }}
+                />
+                <Button onClick={() => void saveKey()} disabled={!keyDraft.trim() || !desktop?.aiSetKey}>
+                  <KeyRound size={14} /> Save
+                </Button>
+                {keyStatus[ai.providerId] && (
+                  <Button variant="ghost" onClick={() => void clearKey()} title="Remove saved key">
+                    <Trash2 size={14} />
+                  </Button>
+                )}
+              </div>
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                <span>{keyStatus[ai.providerId] ? "A key is saved for this provider." : "No key saved for this provider."}</span>
+                {aiProvider?.docs && (
+                  <button
+                    type="button"
+                    className="underline hover:text-foreground"
+                    onClick={() => openUrl(aiProvider.docs!)}
+                  >
+                    Get a key
+                  </button>
+                )}
+              </p>
+            </Field>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            <Field label={`Temperature (${ai.temperature.toFixed(1)})`}>
+              <input
+                type="range"
+                min="0"
+                max="1.5"
+                step="0.1"
+                value={String(ai.temperature)}
+                onChange={(e) => updateAi({ temperature: Number(e.target.value) })}
+                className="w-full accent-[var(--primary)]"
+              />
+            </Field>
+            <Field label="Max response tokens">
+              <input
+                className={inputCls}
+                type="number"
+                min="64"
+                max="32768"
+                value={String(ai.maxTokens)}
+                onChange={(e) => updateAi({ maxTokens: Math.max(64, Math.min(32768, Number(e.target.value) || 1200)) })}
+              />
+            </Field>
+            <Field label="Answer style">
+              <select
+                className={inputCls}
+                value={ai.concise ? "concise" : "detailed"}
+                onChange={(e) => updateAi({ concise: e.target.value === "concise" })}
+              >
+                <option value="concise">Concise</option>
+                <option value="detailed">Detailed</option>
+              </select>
+            </Field>
+          </div>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                checked={ai.streaming}
+                onChange={(e) => updateAi({ streaming: e.target.checked })}
+              />
+              <span>
+                Stream answers
+                <span className="mt-0.5 block text-xs text-muted-foreground">
+                  Text appears as it is written and can be stopped. Turning this off waits for the whole answer.
+                </span>
+              </span>
+            </label>
+            <div>
+              <p className="text-sm">Spend on this machine</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {describeUsage(usageSummary(data.aiUsage ?? [], today()))}
+              </p>
+              {(data.aiUsage ?? []).length > 0 && (
+                <button
+                  type="button"
+                  className="mt-1 text-[11px] text-muted-foreground underline hover:text-foreground"
+                  onClick={() => useStore.getState().clearAIUsage()}
+                >
+                  Clear ledger
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <p className="text-sm">Model per feature</p>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Optional. Leave empty to use the model above — a cheap model for tagging and a stronger one for
+              writing keeps the bill down.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {AI_FEATURES.map((feature) => (
+                <label key={feature.id} className="text-xs">
+                  <span className="mb-1 block text-muted-foreground">{feature.title}</span>
+                  <input
+                    className={inputCls}
+                    list="ai-model-suggestions"
+                    placeholder={ai.model}
+                    value={ai.perFeatureModel?.[feature.id] ?? ""}
+                    onChange={(e) =>
+                      updateAi({
+                        perFeatureModel: { ...(ai.perFeatureModel ?? {}), [feature.id]: e.target.value },
+                      })
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button onClick={() => void testConnection()} disabled={testing || !desktop?.aiChat || !ai.enabled}>
+              <PlugZap size={14} /> {testing ? "Testing…" : "Test connection"}
+            </Button>
+            <Link to="/ai" className={btnSecondary}>
+              <Sparkles size={14} /> Open AI Studio
+            </Link>
+            {testResult && (
+              <span className={testResult.ok ? "text-xs text-success" : "text-xs text-destructive"}>
+                {testResult.text}
+              </span>
+            )}
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {AI_PROVIDERS.length} providers supported, including any OpenAI-compatible endpoint. A
+            provider only ever receives the text of the action you run.
+          </p>
         </section>
 
         {bridge() && (

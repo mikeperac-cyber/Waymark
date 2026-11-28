@@ -37,6 +37,13 @@ contextBridge.exposeInMainWorld("waymark", {
   onClipboardContent: (cb) => listen("clipboard:new-content", cb),
   logError: (message) => ipcRenderer.send("diagnostics:log", message),
   getDiagnostics: () => ipcRenderer.invoke("diagnostics:get"),
+  aiChat: (request) => ipcRenderer.invoke("ai:chat", request),
+  aiCancel: (requestId) => ipcRenderer.invoke("ai:cancel", requestId),
+  aiModels: (request) => ipcRenderer.invoke("ai:models", request),
+  onAiDelta: (cb) => listen("ai:delta", cb),
+  aiKeyStatus: () => ipcRenderer.invoke("ai:key-status"),
+  aiSetKey: (providerId, key) => ipcRenderer.invoke("ai:key-set", providerId, key),
+  aiClearKey: (providerId) => ipcRenderer.invoke("ai:key-clear", providerId),
   openLogsFolder: () => ipcRenderer.invoke("diagnostics:open-logs"),
   copyDiagnostics: () => ipcRenderer.invoke("diagnostics:copy"),
 });

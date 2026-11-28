@@ -15,6 +15,8 @@
     "desktop:dev": "bun run desktop:build && electron .",
     "desktop:package": "node scripts/rebuild-exe.mjs",
     "desktop:smoke": "bun scripts/smoke.mjs",
+    "desktop:verify": "bun run desktop:package && bun scripts/verify-package.mjs",
+    "ai:live": "bun scripts/ai-live-smoke.mjs",
     "bench:workspace": "bun scripts/bench-workspace.mjs",
     "desktop:dist": "bun run desktop:build && electron-builder --win --x64",
     "test": "vitest run",

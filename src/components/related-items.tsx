@@ -4,6 +4,8 @@ import { Bookmark, FileText, Link2, ListChecks, StickyNote, Wrench } from "lucid
 import { useStore } from "@/lib/store";
 import { findRelatedItems } from "@/lib/relationships";
 import type { ItemType } from "@/lib/types";
+import { bridge } from "@/lib/platform";
+import { AIItemActions } from "@/components/ai-item-actions";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<ItemType, React.ReactNode> = {
@@ -28,13 +30,37 @@ export function RelatedItems({
   className?: string;
 }) {
   const data = useStore((s) => s.data);
+  const aiOn = useStore((s) => s.data.settings.ai.enabled);
   const navigate = useNavigate();
   const related = useMemo(() => findRelatedItems(data, { type, id, tags }), [data, type, id, tags]);
-  if (!related.length) return null;
+  // This component sits on every item card, so it is also the inline AI entry
+  // point: the actions follow the item instead of living on a separate page.
+  const showAI = aiOn && Boolean(bridge()?.aiChat) && type !== "reminder";
+  const title =
+    type === "task"
+      ? data.tasks.find((t) => t.id === id)?.title
+      : type === "note"
+        ? data.notes.find((n) => n.id === id)?.title
+        : type === "link"
+          ? data.links.find((l) => l.id === id)?.title
+          : type === "tool"
+            ? data.tools.find((t) => t.id === id)?.name
+            : data.docs.find((d) => d.id === id)?.title;
+  if (!related.length && !showAI) return null;
 
   return (
     <div className={cn("mt-2 border-t border-border pt-2", className)}>
-      <p className="text-[11px] font-medium text-muted-foreground">Related</p>
+      {showAI && (
+        <div className="mb-2 flex flex-wrap items-center gap-1.5">
+          <AIItemActions
+            type={type}
+            id={id}
+            title={title ?? "this item"}
+            tags={tags}
+          />
+        </div>
+      )}
+      {related.length > 0 && <p className="text-[11px] font-medium text-muted-foreground">Related</p>}
       <div className="mt-1 flex flex-wrap gap-1.5">
         {related.map((item) => (
           <button

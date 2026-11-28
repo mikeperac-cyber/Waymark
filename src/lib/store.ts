@@ -21,8 +21,11 @@ import type {
   ToolComparison,
   Habit,
   ID,
+  AIOutput,
+  AIUsageEntry,
+  AIConversation,
 } from "./types";
-import { COLLECTION, DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
+import { COLLECTION, DEFAULT_AI_SETTINGS, DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
 import { uid, nowIso } from "./id";
 import { addDays, today, compareDates, localDate } from "./dates";
 import { emptySearchQuery, runUnifiedSearch } from "./search";
@@ -52,8 +55,11 @@ export function emptyWorkspace(): WorkspaceData {
     docs: [],
     focusSessions: [],
     journalEntries: [],
-        toolComparisons: [],
+    toolComparisons: [],
     habits: [],
+    aiUsage: [],
+    aiOutputs: [],
+    aiConversations: [],
     settings: { ...DEFAULT_SETTINGS },
     dismissedMatches: [],
     onboarded: false,
@@ -161,14 +167,25 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
     reminders: (data.reminders ?? []).map(normalizeReminder),
     tasks: (data.tasks ?? []).map(normalizeTaskDeep),
     docs: (data.docs ?? []).map(normalizeDoc),
-        focusSessions: data.focusSessions ?? [],
+    focusSessions: data.focusSessions ?? [],
     journalEntries: data.journalEntries ?? [],
     toolComparisons: data.toolComparisons ?? [],
     habits: data.habits ?? [],
+    aiUsage: Array.isArray(data.aiUsage) ? data.aiUsage.slice(-500) : [],
+    aiOutputs: Array.isArray(data.aiOutputs) ? data.aiOutputs.slice(0, 100) : [],
+    aiConversations: Array.isArray(data.aiConversations) ? data.aiConversations.slice(-50) : [],
     settings: {
       ...DEFAULT_SETTINGS,
       ...data.settings,
       premium: { ...DEFAULT_PREMIUM_SETTINGS, ...data.settings?.premium },
+      ai: {
+        ...DEFAULT_AI_SETTINGS,
+        ...data.settings?.ai,
+        perFeatureModel:
+          data.settings?.ai?.perFeatureModel && typeof data.settings.ai.perFeatureModel === "object"
+            ? { ...data.settings.ai.perFeatureModel }
+            : {},
+      },
       tagColors: { ...DEFAULT_SETTINGS.tagColors, ...(data.settings?.tagColors ?? {}) },
     },
   };
@@ -324,6 +341,15 @@ interface StoreState {
   updateSettings: (patch: Partial<Settings>) => void;
   setOnboarded: () => void;
   dismissMatch: (key: string) => void;
+
+  // ---------- AI ledger, history ----------
+  /** Append a completed call to the local spend ledger (capped, non-undoable). */
+  logAIUsage: (entry: Omit<AIUsageEntry, "id" | "at">) => void;
+  clearAIUsage: () => void;
+  addAIOutput: (entry: Omit<AIOutput, "id" | "at">) => AIOutput;
+  removeAIOutput: (id: string) => void;
+  saveAIConversation: (conversation: { id?: string; title: string; messages: AIConversation["messages"] }) => string;
+  deleteAIConversation: (id: string) => void;
 
   addLink: (input: Partial<LinkItem> & { url: string }) => LinkItem;
   updateLink: (id: string, patch: Partial<LinkItem>) => void;
@@ -498,6 +524,49 @@ export const useStore = create<StoreState>((set, get) => {
       commit((d) => ({ ...d, settings: { ...d.settings, ...patch } }), false),
 
     setOnboarded: () => commit((d) => ({ ...d, onboarded: true }), false),
+
+    logAIUsage: (entry) =>
+      commit(
+        (d) => ({
+          ...d,
+          aiUsage: [...(d.aiUsage ?? []), { ...entry, id: uid(), at: nowIso() }].slice(-500),
+        }),
+        false,
+      ),
+
+    clearAIUsage: () => commit((d) => ({ ...d, aiUsage: [] }), false),
+
+    addAIOutput: (entry) => {
+      const output: AIOutput = { ...entry, id: uid(), at: nowIso() };
+      commit((d) => ({ ...d, aiOutputs: [output, ...(d.aiOutputs ?? [])].slice(0, 100) }), false);
+      return output;
+    },
+
+    removeAIOutput: (id) =>
+      commit((d) => ({ ...d, aiOutputs: (d.aiOutputs ?? []).filter((o) => o.id !== id) }), false),
+
+    saveAIConversation: (conversation) => {
+      const id = conversation.id ?? uid();
+      const now = nowIso();
+      commit((d) => {
+        const existing = (d.aiConversations ?? []).find((c) => c.id === id);
+        const saved: AIConversation = {
+          id,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+          title: conversation.title.slice(0, 120),
+          messages: conversation.messages.slice(-40),
+        };
+        const rest = (d.aiConversations ?? []).filter((c) => c.id !== id);
+        return { ...d, aiConversations: [...rest, saved].slice(-50) };
+      },
+      false,
+      );
+      return id;
+    },
+
+    deleteAIConversation: (id) =>
+      commit((d) => ({ ...d, aiConversations: (d.aiConversations ?? []).filter((c) => c.id !== id) }), false),
 
     dismissMatch: (key) =>
       commit(

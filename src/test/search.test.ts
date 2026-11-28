@@ -8,12 +8,15 @@ function emptyData(): WorkspaceData {
   return {
     version: 1, links: [], tools: [], tasks: [], notes: [],
     reminders: [], docs: [],
-    settings: { notifications: true, sound: true, autoArchiveDoneTasksDays: 14, mergeMode: "delete", closeToTray: true, launchAtLogin: false, weekStartsOn: 1, autoBackup: true, searchEnabled: true, quickCaptureEnabled: true, theme: "system", accent: "default", clipboardMonitor: false, nlpQuickCapture: true, syncEnabled: false, sidebarMode: "expanded", premium: { pomodoroWorkMinutes: 25, pomodoroBreakMinutes: 5, pomodoroLongBreakMinutes: 15, pomodoroSessionsBeforeLongBreak: 4, pomodoroSound: true, showUpNext: true, defaultJournalMood: "okay" } },
+    settings: { notifications: true, sound: true, autoArchiveDoneTasksDays: 14, mergeMode: "delete", closeToTray: true, launchAtLogin: false, weekStartsOn: 1, autoBackup: true, searchEnabled: true, quickCaptureEnabled: true, theme: "system", accent: "default", clipboardMonitor: false, nlpQuickCapture: true, syncEnabled: false, sidebarMode: "expanded", premium: { pomodoroWorkMinutes: 25, pomodoroBreakMinutes: 5, pomodoroLongBreakMinutes: 15, pomodoroSessionsBeforeLongBreak: 4, pomodoroSound: true, showUpNext: true, defaultJournalMood: "okay" }, ai: { enabled: false, providerId: "openai", model: "gpt-4o-mini", baseUrl: "", temperature: 0.4, maxTokens: 1200, concise: true, streaming: true, perFeatureModel: {} } },
     focusSessions: [],
     journalEntries: [],
     toolComparisons: [],
     dismissedMatches: [], onboarded: false,
     habits: [],
+    aiUsage: [],
+    aiOutputs: [],
+    aiConversations: [],
   };
 }
 

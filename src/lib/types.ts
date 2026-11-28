@@ -240,10 +240,81 @@ export interface Settings {
   sidebarMode: "expanded" | "collapsed" | "hidden";
   /** Premium feature configuration */
   premium: PremiumSettings;
+  /** Bring-your-own-key AI configuration (keys live in the main process). */
+  ai: AISettings;
+}
+
+/**
+ * AI settings persisted with the workspace. API keys are NOT stored here:
+ * workspace.json is exported in backups, so keys live in an encrypted file
+ * in the app data folder and only the main process can read them.
+ */
+export interface AISettings {
+  enabled: boolean;
+  /** Provider id from src/lib/ai/providers.ts */
+  providerId: string;
+  model: string;
+  /** Empty uses the provider default endpoint. */
+  baseUrl: string;
+  temperature: number;
+  maxTokens: number;
+  /** Ask the model to keep answers short by default. */
+  concise: boolean;
+  /** Stream tokens as they arrive instead of waiting for the whole answer. */
+  streaming: boolean;
+  /** Optional per-feature model override (feature id -> model id). */
+  perFeatureModel: Record<string, string>;
+}
+
+/** One completed AI call, kept locally for the spend ledger. */
+export interface AIUsageEntry {
+  id: ID;
+  at: string;
+  /** Feature id (copilot, enrich, write…) or "test" for the connection check. */
+  feature: string;
+  providerId: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  /** Wall-clock duration in milliseconds. */
+  ms: number;
+  /**
+   * Estimated USD cost, resolved when the call is recorded: 0 for local
+   * runtimes, a number for priced providers, null when the endpoint has no
+   * list price (a custom gateway). Kept on the entry so history stays
+   * meaningful if the price table changes later.
+   */
+  costUsd?: number | null;
+}
+
+/** A saved AI result, so outputs outlive the panel that produced them. */
+export interface AIOutput {
+  id: ID;
+  at: string;
+  feature: string;
+  title: string;
+  body: string;
+  providerId: string;
+  model: string;
+}
+
+/** A persisted Copilot conversation. */
+export interface AIConversation {
+  id: ID;
+  createdAt: string;
+  updatedAt: string;
+  title: string;
+  messages: { role: "user" | "assistant"; content: string }[];
 }
 
 export interface WorkspaceData {
   version: number;
+  /** Spend ledger (local only, never sent anywhere). */
+  aiUsage: AIUsageEntry[];
+  /** Saved AI results shown in the Studio history. */
+  aiOutputs: AIOutput[];
+  /** Persisted Copilot conversations. */
+  aiConversations: AIConversation[];
   links: LinkItem[];
   tools: Tool[];
   tasks: Task[];
@@ -281,6 +352,18 @@ export const DEFAULT_PREMIUM_SETTINGS: PremiumSettings = {
   defaultJournalMood: "okay",
 };
 
+export const DEFAULT_AI_SETTINGS: AISettings = {
+  enabled: false,
+  providerId: "openai",
+  model: "gpt-4o-mini",
+  baseUrl: "",
+  temperature: 0.4,
+  maxTokens: 1200,
+  concise: true,
+  streaming: true,
+  perFeatureModel: {},
+};
+
 export const DEFAULT_SETTINGS: Settings = {
   notifications: true,
   sound: true,
@@ -299,6 +382,7 @@ export const DEFAULT_SETTINGS: Settings = {
   syncEnabled: false,
   sidebarMode: "expanded",
   premium: DEFAULT_PREMIUM_SETTINGS,
+  ai: DEFAULT_AI_SETTINGS,
   tagColors: {},
 };
 

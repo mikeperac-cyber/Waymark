@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Command } from "cmdk";
+import { AI_PALETTE_VERBS } from "@/lib/ai/features";
 import { parseDeepLink } from "@/lib/protocol";
 import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
@@ -44,6 +45,7 @@ import {
   Keyboard,
   ShieldCheck,
   RotateCcw,
+  Sparkles,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { SECTIONS } from "@/lib/sections";
@@ -174,6 +176,7 @@ const NAV_ICON: Record<string, ReactNode> = {
   "/habits": <Activity className="h-4 w-4" />,
   "/journal": <Calendar className="h-4 w-4" />,
   "/review": <BarChart3 className="h-4 w-4" />,
+  "/ai": <Sparkles className="h-4 w-4" />,
 };
 
 function NavItem({
@@ -540,6 +543,24 @@ function Palette({
             <Command.Empty className="py-8 text-center text-sm text-muted-foreground">
               Nothing matches that.
             </Command.Empty>
+
+            <Command.Group heading={<span className="eyebrow px-2.5">Ask AI</span>}>
+              {AI_PALETTE_VERBS.map((verb) => (
+                <Command.Item
+                  key={verb.id}
+                  value={`ai ${verb.label} ${verb.hint}`}
+                  onSelect={() =>
+                    act(() => {
+                      // Deep link straight to the feature instead of the Studio home.
+                      window.location.hash = `#/ai?feature=${verb.id}`;
+                    })
+                  }
+                  className={itemCls}
+                >
+                  <Zap className="h-4 w-4 text-muted-foreground" /> {verb.label}
+                </Command.Item>
+              ))}
+            </Command.Group>
 
             <Command.Group heading={<span className="eyebrow px-2.5">Do</span>}>
               <Command.Item
@@ -1080,8 +1101,9 @@ function AboutDialog({
         </div>
         <p className="text-sm text-muted-foreground leading-relaxed">
           Waymark keeps your links, tools, tasks, notes, reminders and documents on this machine.
-          Nothing is sent to any server. Use Ctrl+B to collapse or hide the sidebar, Ctrl+K to open
-          the command palette, and Ctrl+Shift+W for quick capture (desktop only).
+          Nothing leaves it unless you run an AI action with your own provider key. Use Ctrl+B to
+          collapse or hide the sidebar, Ctrl+K to open the command palette, and Ctrl+Shift+W for
+          quick capture (desktop only).
         </p>
         <div className="mt-4 flex justify-end">
           <button className={btnPrimary} onClick={() => onOpenChange(false)}>

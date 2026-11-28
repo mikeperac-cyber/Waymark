@@ -50,6 +50,7 @@ const SavedViewsPage = lazy(() =>
 );
 const CalendarPage = lazy(() => import("@/routes/calendar").then((m) => ({ default: m.CalendarPage })));
 const HabitsPage = lazy(() => import("@/routes/habits").then((m) => ({ default: m.HabitsPage })));
+const AIPage = lazy(() => import("@/routes/ai").then((m) => ({ default: m.AIPage })));
 
 
 const root = createRootRoute({
@@ -192,6 +193,12 @@ export const routeTree = root.addChildren([
     path: "habits",
     component: HabitsPage,
     head: () => pageHead("Habits", "Daily check-ins and streaks."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "ai",
+    component: AIPage,
+    head: () => pageHead("AI Studio", "Ten premium AI features on your own provider key."),
   }),
   toolsLayout.addChildren([
     createRoute({
