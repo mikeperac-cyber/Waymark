@@ -56,6 +56,18 @@ function fakeSafeStorage(): {
   };
 }
 
+/**
+ * Await a request that must fail as a timeout: the timeout text (not a
+ * cancellation), and no id left behind for `cancel` to find.
+ */
+async function expectTimedOut(pending: Promise<unknown>, requestId: string): Promise<void> {
+  const error: unknown = await pending.catch((reason: unknown) => reason);
+  if (!(error instanceof AIError)) throw new Error(`expected an AIError, got ${String(error)}`);
+  expect(error.message).toMatch(/timed out after 1 s/i);
+  expect(error.message).not.toMatch(/cancelled/i);
+  expect(cancel(requestId)).toBe(false);
+}
+
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -258,6 +270,54 @@ describe("retries and cancellation", () => {
     expect(cancel("cancel-me")).toBe(true);
     await expect(pending).rejects.toThrow(/cancelled/i);
     expect(cancel("cancel-me")).toBe(false);
+  });
+
+  it("times out a stalled stream with the timeout message, not a cancellation", async () => {
+    const encoder = new TextEncoder();
+    const aborted = new Error("The operation was aborted.");
+    aborted.name = "AbortError";
+    // Sends one event, then never sends another byte. Aborting the signal errors
+    // the body, which is what a real fetch does.
+    const fetchImpl = async (_url: string, init: { signal: AbortSignal }) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'));
+          init.signal.addEventListener("abort", () => controller.error(aborted), { once: true });
+        },
+        pull: () => new Promise<void>(() => {}),
+      });
+      return { ok: true, status: 200, body } as unknown as Response;
+    };
+
+    const deltas: string[] = [];
+    await expectTimedOut(
+      chat(base, "sk", {
+        requestId: "timeout-stream",
+        timeoutMs: 1000,
+        onDelta: (text: string) => deltas.push(text),
+        fetchImpl: fetchImpl as never,
+      }),
+      "timeout-stream",
+    );
+    // Proof it was streaming: the delta that had already arrived is the whole
+    // response, and nothing was emitted after the timeout.
+    expect(deltas).toEqual(["partial"]);
+  });
+
+  it("times out while still waiting for response headers", async () => {
+    const fetchImpl = (_url: string, init: { signal: AbortSignal }) =>
+      new Promise<Response>((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          const error = new Error("aborted");
+          error.name = "AbortError";
+          reject(error);
+        });
+      });
+
+    await expectTimedOut(
+      chat(base, "sk", { requestId: "timeout-headers", timeoutMs: 1000, fetchImpl: fetchImpl as never }),
+      "timeout-headers",
+    );
   });
 });
 

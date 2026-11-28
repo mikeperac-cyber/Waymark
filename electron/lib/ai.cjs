@@ -407,6 +407,8 @@ async function chat(payload, apiKey, options) {
     controller.waymarkTimedOut = true;
     controller.abort();
   }, timeoutMs);
+  const timedOutMessage = () => `The request timed out after ${Math.round(timeoutMs / 1000)} s.`;
+  const abortMessage = () => (controller.waymarkCancelled ? "The request was cancelled." : timedOutMessage());
   const fetchImpl = (options && options.fetchImpl) || fetch;
   const sleep = (options && options.sleepImpl) || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const requestInit = {
@@ -417,119 +419,107 @@ async function chat(payload, apiKey, options) {
   };
 
   let response;
+  // One exit point for cancellation, timeouts, transport failures and success:
+  // the id stops being cancellable and the timer cannot outlive the request.
   try {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        response = await fetchImpl(built.url, requestInit);
-      } catch (error) {
-        if (error && error.name === "AbortError") throw error;
-        if (attempt < RETRY_DELAYS_MS.length) {
-          await sleep(RETRY_DELAYS_MS[attempt]);
-          continue;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          response = await fetchImpl(built.url, requestInit);
+        } catch (error) {
+          if (error && error.name === "AbortError") throw error;
+          if (attempt < RETRY_DELAYS_MS.length) {
+            await sleep(RETRY_DELAYS_MS[attempt]);
+            continue;
+          }
+          throw error;
         }
-        throw error;
+        if (response.ok || !RETRY_STATUSES.has(response.status) || attempt >= RETRY_DELAYS_MS.length) break;
+        // Rate limits and transient server errors are worth one more try, and
+        // Retry-After is honoured instead of hammering the provider.
+        let retryAfter = 0;
+        try {
+          retryAfter = Number(response.headers.get("retry-after"));
+        } catch {}
+        try {
+          await response.text();
+        } catch {}
+        const wait =
+          Number.isFinite(retryAfter) && retryAfter > 0
+            ? Math.min(retryAfter * 1000, 8000)
+            : RETRY_DELAYS_MS[attempt];
+        await sleep(wait);
       }
-      if (response.ok || !RETRY_STATUSES.has(response.status) || attempt >= RETRY_DELAYS_MS.length) break;
-      // Rate limits and transient server errors are worth one more try, and
-      // Retry-After is honoured instead of hammering the provider.
-      let retryAfter = 0;
-      try {
-        retryAfter = Number(response.headers.get("retry-after"));
-      } catch {}
-      try {
-        await response.text();
-      } catch {}
-      const wait =
-        Number.isFinite(retryAfter) && retryAfter > 0
-          ? Math.min(retryAfter * 1000, 8000)
-          : RETRY_DELAYS_MS[attempt];
-      await sleep(wait);
-    }
-  } catch (error) {
-    if (error && error.name === "AbortError") {
+    } catch (error) {
+      if (error && error.name === "AbortError") throw new AIError(abortMessage());
+      const local = /^http:\/\//.test(request.baseUrl);
+      const message = error && error.message ? error.message : String(error);
       throw new AIError(
-        controller.waymarkCancelled
-          ? "The request was cancelled."
-          : `The request timed out after ${Math.round(timeoutMs / 1000)} s.`,
+        local
+          ? `Could not reach ${provider.label} at ${request.baseUrl}. Is the local server running? (${message})`
+          : `Could not reach ${provider.label}. Check your connection and base URL. (${message})`,
       );
     }
-    const local = /^http:\/\//.test(request.baseUrl);
-    const message = error && error.message ? error.message : String(error);
-    throw new AIError(
-      local
-        ? `Could not reach ${provider.label} at ${request.baseUrl}. Is the local server running? (${message})`
-        : `Could not reach ${provider.label}. Check your connection and base URL. (${message})`,
-    );
-  }
 
-  if (wantsStream) {
-    try {
-      const streamed = await readSSE(response, provider.kind, options.onDelta, controller);
-      if (controller.waymarkCancelled) throw new AIError("The request was cancelled.");
-      if (controller.waymarkTimedOut) {
-        throw new AIError(`The request timed out after ${Math.round(timeoutMs / 1000)} s.`);
+    if (wantsStream) {
+      try {
+        const streamed = await readSSE(response, provider.kind, options.onDelta, controller);
+        if (controller.waymarkCancelled) throw new AIError("The request was cancelled.");
+        if (controller.waymarkTimedOut) throw new AIError(timedOutMessage());
+        const streamedText = (streamed.text || "").trim();
+        if (!streamedText) {
+          throw new AIError("The model returned an empty response.");
+        }
+        return {
+          ok: true,
+          text: streamedText,
+          usage: streamed.usage,
+          providerId: request.providerId,
+          model: request.model,
+          streamed: true,
+        };
+      } catch (error) {
+        if (error && error.name === "AbortError") throw new AIError(abortMessage());
+        throw error;
       }
-      const streamedText = (streamed.text || "").trim();
-      if (!streamedText) {
-        throw new AIError("The model returned an empty response.");
-      }
-      return {
-        ok: true,
-        text: streamedText,
-        usage: streamed.usage,
-        providerId: request.providerId,
-        model: request.model,
-        streamed: true,
-      };
-    } catch (error) {
-      if (error && error.name === "AbortError") {
-        throw new AIError(
-          controller.waymarkCancelled
-            ? "The request was cancelled."
-            : `The request timed out after ${Math.round(timeoutMs / 1000)} s.`,
-        );
-      }
-      throw error;
-    } finally {
-      clearTimeout(timer);
-      if (requestId) activeRequests.delete(requestId);
     }
+
+    const text = await response.text();
+    if (!response.ok) throw new AIError(describeHttpError(response.status, text, provider), response.status);
+
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new AIError(`${provider.label} returned a response that was not JSON.`);
+    }
+
+    const parsed = parseResponse(provider.kind, json);
+    if (!parsed.text || !parsed.text.trim()) {
+      // Surface refusals/blocked completions instead of an empty bubble.
+      const blocked =
+        (json && json.promptFeedback && json.promptFeedback.blockReason) ||
+        (json && json.candidates && json.candidates[0] && json.candidates[0].finishReason) ||
+        (json && json.choices && json.choices[0] && json.choices[0].finish_reason) ||
+        (json && json.stop_reason);
+      throw new AIError(
+        blocked
+          ? `The model stopped without an answer (${blocked}). Try rephrasing or another model.`
+          : "The model returned an empty response.",
+      );
+    }
+
+    return {
+      ok: true,
+      text: parsed.text.trim(),
+      usage: parsed.usage,
+      providerId: request.providerId,
+      model: request.model,
+    };
+  } finally {
+    clearTimeout(timer);
+    if (requestId) activeRequests.delete(requestId);
   }
-
-  const text = await response.text();
-  clearTimeout(timer);
-  if (requestId) activeRequests.delete(requestId);
-  if (!response.ok) throw new AIError(describeHttpError(response.status, text, provider), response.status);
-
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new AIError(`${provider.label} returned a response that was not JSON.`);
-  }
-
-  const parsed = parseResponse(provider.kind, json);
-  if (!parsed.text || !parsed.text.trim()) {
-    // Surface refusals/blocked completions instead of an empty bubble.
-    const blocked =
-      (json && json.promptFeedback && json.promptFeedback.blockReason) ||
-      (json && json.candidates && json.candidates[0] && json.candidates[0].finishReason) ||
-      (json && json.choices && json.choices[0] && json.choices[0].finish_reason) ||
-      (json && json.stop_reason);
-    throw new AIError(
-      blocked
-        ? `The model stopped without an answer (${blocked}). Try rephrasing or another model.`
-        : "The model returned an empty response.",
-    );
-  }
-
-  return {
-    ok: true,
-    text: parsed.text.trim(),
-    usage: parsed.usage,
-    providerId: request.providerId,
-    model: request.model,
-  };
 }
 
 /* ---------- Streaming ---------- */
