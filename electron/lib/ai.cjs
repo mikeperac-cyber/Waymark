@@ -32,29 +32,8 @@ function cancel(requestId) {
   if (!controller) return false;
   controller.waymarkCancelled = true;
   controller.abort();
-  // Hosts whose fetch rejects foreign AbortSignals cannot abort through the
-  // signal; cancelling the response body is the portable equivalent.
-  if (typeof controller.waymarkBodyAbort === "function") {
-    try {
-      controller.waymarkBodyAbort();
-    } catch {}
-  }
   activeRequests.delete(requestId);
   return true;
-}
-
-/**
- * undici validates `signal` by realm. When fetch and AbortController come from
- * different realms — jsdom-based tests, some embedded runtimes — it throws this
- * TypeError instead of fetching. The request itself can still run, so we retry
- * once without a signal and cancel cooperatively from then on.
- */
-function isForeignSignalError(error) {
-  return (
-    error instanceof TypeError &&
-    /AbortSignal/i.test(String(error.message || "")) &&
-    /instance|signal/i.test(String(error.message || ""))
-  );
 }
 
 class AIError extends Error {
@@ -427,38 +406,28 @@ async function chat(payload, apiKey, options) {
   const timer = setTimeout(() => {
     controller.waymarkTimedOut = true;
     controller.abort();
-    if (typeof controller.waymarkBodyAbort === "function") {
-      try {
-        controller.waymarkBodyAbort();
-      } catch {}
-    }
   }, timeoutMs);
   const fetchImpl = (options && options.fetchImpl) || fetch;
   const sleep = (options && options.sleepImpl) || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-  const requestInit = (signal) => ({
+  const requestInit = {
     method: "POST",
     headers: built.headers,
     body: JSON.stringify(built.body),
-    ...(signal ? { signal } : {}),
-  });
+    signal: controller.signal,
+  };
 
   let response;
-  let usedForeignSignalFallback = false;
   try {
     for (let attempt = 0; ; attempt++) {
       try {
-        response = await fetchImpl(built.url, requestInit(controller.signal));
+        response = await fetchImpl(built.url, requestInit);
       } catch (error) {
         if (error && error.name === "AbortError") throw error;
-        if (!usedForeignSignalFallback && isForeignSignalError(error)) {
-          usedForeignSignalFallback = true;
-          response = await fetchImpl(built.url, requestInit(undefined));
-        } else if (attempt < RETRY_DELAYS_MS.length) {
+        if (attempt < RETRY_DELAYS_MS.length) {
           await sleep(RETRY_DELAYS_MS[attempt]);
           continue;
-        } else {
-          throw error;
         }
+        throw error;
       }
       if (response.ok || !RETRY_STATUSES.has(response.status) || attempt >= RETRY_DELAYS_MS.length) break;
       // Rate limits and transient server errors are worth one more try, and
@@ -626,14 +595,6 @@ async function readSSE(response, kind, onDelta, controller) {
     return { text, usage: null };
   }
   const reader = response.body.getReader();
-  if (controller) {
-    // Lets cancel() stop a body whose signal could not be used by fetch.
-    controller.waymarkBodyAbort = () => {
-      try {
-        reader.cancel();
-      } catch {}
-    };
-  }
   const decoder = new TextDecoder();
   let buffer = "";
   let text = "";
@@ -734,14 +695,7 @@ async function listModels(payload, apiKey, options) {
     new AIError(`Could not reach ${provider.label} to list models. Check the base URL and connection.`);
   let response;
   try {
-    try {
-      response = await fetchImpl(url, { method: "GET", headers, signal: controller.signal });
-    } catch (error) {
-      if (error && error.name === "AbortError") throw error;
-      if (!isForeignSignalError(error)) throw error;
-      // Same cross-realm signal limitation as chat(): retry without it.
-      response = await fetchImpl(url, { method: "GET", headers });
-    }
+    response = await fetchImpl(url, { method: "GET", headers, signal: controller.signal });
   } catch (error) {
     if (error && error.name === "AbortError") throw new AIError("Listing models timed out.");
     throw unreachable();

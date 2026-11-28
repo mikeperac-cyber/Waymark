@@ -31,6 +31,81 @@ import { today } from "@/lib/dates";
 let server: StubServer;
 const deltaListeners = new Set<(payload: { requestId: string; text: string }) => void>();
 
+/**
+ * Node's fetch (undici) validates `signal` by realm and rejects jsdom's
+ * AbortController outright; the shipped transport always passes one signal.
+ * Electron's main process needs no help, because its fetch and AbortController
+ * share a realm, so the accommodation lives here in the harness: drop the
+ * foreign signal and turn its abort into the AbortError the transport's single
+ * abort path already understands. Installing it as the global fetch in beforeAll
+ * stands in for Electron, where both live in one realm.
+ */
+const nativeFetch = globalThis.fetch.bind(globalThis);
+
+function abortError(): Error {
+  const error = new Error("The operation was aborted.");
+  error.name = "AbortError";
+  return error;
+}
+
+function abortableResponse(response: Response, signal: AbortSignal): Response {
+  const body = response.body;
+  if (!body) return response;
+  let aborted = false;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  let rejectRead: ((error: Error) => void) | null = null;
+  signal.addEventListener(
+    "abort",
+    () => {
+      aborted = true;
+      rejectRead?.(abortError());
+      void reader?.cancel().catch(() => {});
+    },
+    { once: true },
+  );
+  return {
+    ok: response.ok,
+    status: response.status,
+    headers: response.headers,
+    text: () => (aborted ? Promise.reject(abortError()) : response.text()),
+    body: {
+      getReader() {
+        reader ??= body.getReader();
+        const active = reader;
+        return {
+          read: () => {
+            if (aborted) return Promise.reject(abortError());
+            return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+              rejectRead = reject;
+              active.read().then(
+                (result) => {
+                  rejectRead = null;
+                  resolve(result);
+                },
+                (error) => {
+                  rejectRead = null;
+                  reject(error);
+                },
+              );
+            });
+          },
+          cancel: (reason?: unknown) => active.cancel(reason),
+        };
+      },
+    },
+  } as unknown as Response;
+}
+
+async function harnessFetchImpl(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const { signal, ...rest } = init;
+  const response = await nativeFetch(input, rest);
+  if (!signal) return response;
+  if (signal.aborted) throw abortError();
+  return abortableResponse(response, signal);
+}
+
+const harnessFetch = harnessFetchImpl as unknown as typeof fetch;
+
 /** The Electron IPC boundary, backed by the real transport. */
 function installBridgeShim(): void {
   (window as unknown as { waymark: unknown }).waymark = {
@@ -110,10 +185,22 @@ function seedWorkspace(): WorkspaceData {
 
 beforeAll(async () => {
   server = await startStubServer({ chunkDelayMs: 5, slowChunkDelayMs: 250 });
+  // Every transport call in this suite — through the bridge shim or direct —
+  // goes through the realm adapter.
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    writable: true,
+    value: harnessFetch,
+  });
   installBridgeShim();
 });
 
 afterAll(async () => {
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    writable: true,
+    value: nativeFetch,
+  });
   await server.close();
 });
 
