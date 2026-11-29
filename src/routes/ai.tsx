@@ -1416,7 +1416,7 @@ export function AIPage() {
                 )}
               >
                 <span className={on ? "text-section-write" : undefined}>{FEATURE_ICON[f.id]}</span>
-                <span className="truncate">{f.title}</span>
+                <span className="block truncate">{f.title}</span>
               </button>
             );
           })}
@@ -1432,6 +1432,7 @@ export function AIPage() {
               <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{feature.description}</p>
             </div>
             <span className="shrink-0 rounded-md bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground" title="Model for this feature">
+              <span className="sr-only">Model for this feature: </span>
               {modelForFeature(ai, active)}
             </span>
           </header>

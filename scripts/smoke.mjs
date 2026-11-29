@@ -347,7 +347,7 @@ try {
             await new Promise((r) => setTimeout(r, 120));
             const active = document.querySelector('nav[aria-label="AI features"] button[aria-current="true"]');
             const scope = nav ? nav.parentElement : document.body;
-            const cardTitle = [...scope.querySelectorAll("p.font-display")]
+            const cardTitle = [...scope.querySelectorAll("h2.font-display, p.font-display")]
               .map((p) => (p.textContent || "").trim())
               .find((t) => t.length > 0);
             rendered.push({ title: active ? titleOf(active) : "", cardTitle });
