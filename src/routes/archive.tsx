@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { useMemo, useState } from "react";
 import { Archive, RotateCcw, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -49,7 +50,7 @@ export function ArchivePage() {
         />
         <select
           aria-label="Archive type"
-          className={`${inputCls} w-auto`}
+          className={cn(inputCls, "w-auto")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         >

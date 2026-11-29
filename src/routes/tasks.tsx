@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Plus, ListChecks, Archive, Pencil } from "lucide-react";
@@ -89,7 +90,7 @@ export function TasksPage() {
         />
         <select
           aria-label="Task status"
-          className={`${inputCls} w-auto`}
+          className={cn(inputCls, "w-auto")}
           value={status}
           onChange={(e) => setStatus(e.target.value)}
         >
@@ -109,7 +110,7 @@ export function TasksPage() {
         </select>
         <select
           aria-label="Task priority"
-          className={`${inputCls} w-auto`}
+          className={cn(inputCls, "w-auto")}
           value={priority}
           onChange={(e) => setPriority(e.target.value)}
         >

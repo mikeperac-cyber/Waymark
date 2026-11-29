@@ -15,9 +15,9 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Task } from "@/lib/types";
-import { PageHeader, Panel, btnPrimary, btnSecondary, btnGhost, btnIcon, inputCls, Checkbox } from "@/components/common";
+import { PageHeader, btnPrimary, btnSecondary, btnGhost, inputCls } from "@/components/common";
 import { cn } from "@/lib/utils";
-import { today, addDays, compareDates, formatDateTime } from "@/lib/dates";
+import { today, localDate, formatDateTime } from "@/lib/dates";
 import { toast } from "sonner";
 
 export function FocusPage() {
@@ -118,12 +118,12 @@ export function FocusPage() {
 
   const start = useCallback(() => {
     if (focusSession?.status === "running") return;
-    if (!focusSession) {
-      startFocusSession(selectedTaskId, selectedTask?.title ?? "Untitled session", pomodoroWorkMinutes);
+    if (!focusSession || focusSession.status === "complete") {
+      startFocusSession(selectedTaskId, breakActive ? "Break" : (selectedTask?.title ?? "Untitled session"), breakActive ? breakSecondsTotal / 60 : pomodoroWorkMinutes);
     } else {
       resumeFocusSession();
     }
-  }, [focusSession, selectedTaskId, selectedTask, startFocusSession, resumeFocusSession, pomodoroWorkMinutes]);
+  }, [focusSession, selectedTaskId, selectedTask, startFocusSession, resumeFocusSession, pomodoroWorkMinutes, breakActive, breakSecondsTotal]);
 
   const toggleBreak = () => {
     setBreakActive((b) => !b);
@@ -133,187 +133,182 @@ export function FocusPage() {
     setSelectedTaskId(t.id);
   };
 
+  const idle = !focusSession || focusSession.status === "complete";
+  const shown = idle ? totalTarget : remaining;
+  const R = 46;
+  const C = 2 * Math.PI * R;
+  const todays = data.focusSessions.filter((s) => s.completedAt && localDate(new Date(s.completedAt)) === today());
+  const todayMinutes = Math.round(todays.reduce((n, s) => n + s.elapsedSeconds, 0) / 60);
+  const hue = breakActive ? "var(--info)" : "var(--section-plan)";
+
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
         title="Focus Mode"
-        description="Pomodoro timer — single-task, timeboxed, distraction-free."
+        description="One task, one timebox. Pick what you're working on and start the clock."
         actions={
-          <div className="flex items-center gap-2">
-            <button
-              className={btnSecondary}
-              onClick={() => navigate({ to: "/tasks" })}
-            >
-              <ListChecks className="h-4 w-4" /> All tasks
-            </button>
-          </div>
+          <button className={btnSecondary} onClick={() => navigate({ to: "/tasks" })}>
+            <ListChecks className="h-4 w-4" /> All tasks
+          </button>
         }
       />
 
-      {/* Session controls */}
-      <Panel
-        title="Session"
-        hue="plan"
-        icon={<Timer className="h-4 w-4" />}
-        className="max-w-2xl"
-      >
-        {/* Task selector */}
-        <div className="mb-4 border-b border-border pb-3">
-          <label className="mb-2 block text-xs font-medium text-muted-foreground">
-            Work on task
-          </label>
-          <select
-            className={cn(inputCls, "w-full")}
-            value={selectedTaskId ?? ""}
-            onChange={(e) => {
-              const id = e.target.value || null;
-              setSelectedTaskId(id);
-              if (id) navigate({ to: `/focus?task=${id}` });
-            }}
-          >
-            <option value="">No task (freeform session)</option>
-            {tasks.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Big timer */}
-        <div className="flex flex-col items-center justify-center gap-2 py-6">
-          <div
-            className={cn(
-              "relative flex items-center justify-center",
-              breakActive ? "text-info" : "text-section-plan",
-            )}
-          >
-            <svg className="w-32 h-32" viewBox="0 0 100 100">
-              <circle
-                cx="50"
-                cy="50"
-                r="44"
-                stroke="var(--border)"
-                strokeWidth="8"
-                fill="none"
-              />
-              <circle
-                cx="50"
-                cy="50"
-                r="44"
-                stroke={breakActive ? "var(--info)" : "var(--signal)"}
-                strokeWidth="8"
-                fill="none"
-                strokeDasharray="276"
-                strokeDashoffset={`276 - (276 * ${progress / 100})`}
-                strokeLinecap="round"
-                className="transition-all duration-1000 ease-out"
-                transform="rotate(-90 50 50)"
-              />
-            </svg>
-            <span className="absolute text-3xl font-mono font-bold tabular">
-              {fmt(focusSession?.elapsedSeconds ?? 0)}
-            </span>
-          </div>
-          <div className="text-xs text-muted-foreground uppercase tracking-wider">
-            {breakActive ? "Break time" : "Focus time"}
-          </div>
-          <div className="text-xs text-muted-foreground">
-            {fmt(remaining)} remaining · {progress}% complete
-          </div>
-        </div>
-
-        {/* Timer controls */}
-        <div className="flex items-center justify-center gap-3">
-          {!focusSession || focusSession?.status === "idle" || focusSession?.status === "complete" ? (
-            <button
-              className={btnPrimary}
-              onClick={start}
-              disabled={focusSession?.status === "complete"}
-            >
-              {focusSession?.status === "complete" ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4" /> Start new session
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" /> Start focus
-                </>
-              )}
-            </button>
-          ) : (
-            <>
-              <button className={btnGhost} onClick={pauseFocusSession}>
-                <Pause className="h-4 w-4" /> Pause
-              </button>
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
+        <section className="panel flex flex-col items-center px-6 pb-8 pt-6">
+          {/* Mode only changes while the clock is stopped. */}
+          <div role="radiogroup" aria-label="Timer mode" className="flex rounded-full bg-muted p-1">
+            {([false, true] as const).map((isBreak) => (
               <button
-                className={cn(btnGhost, "text-destructive hover:text-destructive")}
-                onClick={() => {
-                  window.clearInterval(timerRef.current!);
-                  timerRef.current = null;
-                  discardFocusSession();
-                  setBreakActive(false);
-                }}
-              >
-                <X className="h-4 w-4" /> Discard
-              </button>
-              {breakActive && (
-                <button className={btnSecondary} onClick={toggleBreak}>
-                  <SkipForward className="h-4 w-4" /> Skip break
-                </button>
-              )}
-            </>
-          )}
-        </div>
-
-        {breakActive && (
-          <div className="mt-4 flex items-center gap-3 p-3 rounded-lg bg-info-soft text-info border border-info/30">
-            <Clock className="h-4 w-4 shrink-0" />
-            <span className="text-sm">
-              Break in progress — {fmt(remaining)} remaining
-            </span>
-          </div>
-        )}
-      </Panel>
-
-      {/* Recent sessions */}
-      <Panel
-        title="Recent sessions"
-        hue="capture"
-        icon={<Activity className="h-4 w-4" />}
-        className="max-w-2xl"
-      >
-        {data.focusSessions.slice(0, 10).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No sessions yet. Start your first focus block above.</p>
-        ) : (
-          <div className="space-y-2">
-            {data.focusSessions.slice(0, 10).map((s) => (
-              <div
-                key={s.id}
+                key={String(isBreak)}
+                type="button"
+                role="radio"
+                aria-checked={breakActive === isBreak}
+                disabled={!idle}
+                onClick={() => setBreakActive(isBreak)}
                 className={cn(
-                  "row",
-                  s.status === "complete" && "bg-success-soft/20 border-success/30",
+                  "rounded-full px-4 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed",
+                  breakActive === isBreak
+                    ? "bg-card text-foreground shadow-card"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full">
-                  {s.status === "complete" ? (
-                    <CheckCircle2 className="h-3 w-3 text-success" />
-                  ) : (
-                    <AlertCircle className="h-3 w-3 text-muted-foreground" />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm">{s.title}</span>
-                <span className="tabular shrink-0 text-[11px] text-muted-foreground">
-                  {fmt(s.elapsedSeconds)} / {s.plannedMinutes} min
-                </span>
-                <span className="shrink-0 text-[11px] text-muted-foreground">
-                  {s.status === "complete" ? "Complete" : s.status}
-                </span>
-              </div>
+                {isBreak ? `Break · ${breakSecondsTotal / 60} min` : `Focus · ${pomodoroWorkMinutes} min`}
+              </button>
             ))}
           </div>
-        )}
-      </Panel>
+
+          <div className="relative my-8 flex h-64 w-64 items-center justify-center">
+            <svg className="absolute inset-0 h-full w-full -rotate-90" viewBox="0 0 100 100" aria-hidden>
+              <circle cx="50" cy="50" r={R} stroke="var(--muted)" strokeWidth="3" fill="none" />
+              <circle
+                cx="50"
+                cy="50"
+                r={R}
+                stroke={hue}
+                strokeWidth="3"
+                fill="none"
+                strokeDasharray={C}
+                strokeDashoffset={C * (1 - progress / 100)}
+                strokeLinecap="round"
+                className="transition-[stroke-dashoffset] duration-1000 ease-linear"
+              />
+            </svg>
+            <div className="text-center">
+              <div className="tabular font-display text-6xl font-semibold tracking-[-0.03em]" role="timer">
+                {fmt(shown)}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                {idle
+                  ? breakActive
+                    ? "Ready for a break"
+                    : "Ready when you are"
+                  : isPaused
+                    ? "Paused"
+                    : `${progress}% · ${breakActive ? "on break" : "focusing"}`}
+              </div>
+            </div>
+          </div>
+
+          <label className="w-full max-w-sm">
+            <span className="mb-1.5 block text-center text-xs font-medium text-muted-foreground">Working on</span>
+            <select
+              className={cn(inputCls, "text-center")}
+              value={selectedTaskId ?? ""}
+              disabled={!idle}
+              onChange={(e) => {
+                const id = e.target.value || null;
+                setSelectedTaskId(id);
+                if (id) navigate({ to: `/focus?task=${id}` });
+              }}
+            >
+              <option value="">Nothing specific (freeform)</option>
+              {tasks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="mt-6 flex items-center gap-2">
+            {idle ? (
+              <button className={cn(btnPrimary, "px-5 py-2")} onClick={start}>
+                <Play className="h-4 w-4" /> {breakActive ? "Start break" : "Start focus"}
+              </button>
+            ) : (
+              <>
+                {isRunning ? (
+                  <button className={cn(btnPrimary, "px-5 py-2")} onClick={pauseFocusSession}>
+                    <Pause className="h-4 w-4" /> Pause
+                  </button>
+                ) : (
+                  <button className={cn(btnPrimary, "px-5 py-2")} onClick={resumeFocusSession}>
+                    <Play className="h-4 w-4" /> Resume
+                  </button>
+                )}
+                <button
+                  className={cn(btnGhost, "hover:text-destructive")}
+                  onClick={() => {
+                    window.clearInterval(timerRef.current!);
+                    timerRef.current = null;
+                    discardFocusSession();
+                  }}
+                >
+                  <X className="h-4 w-4" /> {breakActive ? "End break" : "Discard"}
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+
+        <aside className="flex flex-col gap-6">
+          <section>
+            <h2 className="mb-2.5 font-display text-sm font-semibold">Today</h2>
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border">
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-[11px] text-muted-foreground">Sessions</dt>
+                <dd className="tabular font-display text-xl font-semibold">{todays.length}</dd>
+              </div>
+              <div className="bg-card px-3 py-2.5">
+                <dt className="text-[11px] text-muted-foreground">Focused</dt>
+                <dd className="tabular font-display text-xl font-semibold">
+                  {todayMinutes}
+                  <span className="ml-0.5 text-xs font-normal text-muted-foreground">min</span>
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section>
+            <h2 className="mb-1.5 font-display text-sm font-semibold">Recent sessions</h2>
+            {data.focusSessions.length === 0 ? (
+              <div className="flex items-start gap-2.5 rounded-lg border border-dashed border-border p-3 text-xs leading-relaxed text-muted-foreground">
+                <Timer className="mt-0.5 h-4 w-4 shrink-0" />
+                Finished sessions land here with their task and time.
+              </div>
+            ) : (
+              <ul className="-mx-2.5">
+                {data.focusSessions.slice(0, 8).map((s) => (
+                  <li key={s.id} className="row">
+                    {s.status === "complete" ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm">{s.title}</span>
+                      {s.completedAt && (
+                        <span className="block text-[11px] text-muted-foreground">{formatDateTime(s.completedAt)}</span>
+                      )}
+                    </span>
+                    <span className="tabular shrink-0 text-[11px] text-muted-foreground">{fmt(s.elapsedSeconds)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

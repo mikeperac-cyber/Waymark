@@ -1237,8 +1237,8 @@ function StudioFooter({ feature }: { feature: AIFeatureId }) {
   const conversations = data.aiConversations ?? [];
 
   return (
-    <div className="mt-4 grid gap-3 lg:grid-cols-3">
-      <section className="rounded-lg border border-border bg-card p-3">
+    <div className="panel mt-8 grid divide-y divide-border lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+      <section className="p-4">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           <Coins className="h-3.5 w-3.5" /> Tokens &amp; spend
         </h3>
@@ -1263,7 +1263,7 @@ function StudioFooter({ feature }: { feature: AIFeatureId }) {
         )}
       </section>
 
-      <section className="rounded-lg border border-border bg-card p-3">
+      <section className="p-4">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           <ShieldCheck className="h-3.5 w-3.5" /> What leaves this machine
         </h3>
@@ -1287,7 +1287,7 @@ function StudioFooter({ feature }: { feature: AIFeatureId }) {
         </p>
       </section>
 
-      <section className="rounded-lg border border-border bg-card p-3">
+      <section className="p-4">
         <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           <History className="h-3.5 w-3.5" /> History
         </h3>
@@ -1366,70 +1366,75 @@ export function AIPage() {
     <div>
       <PageHeader
         title="AI Studio"
-        description="Ten premium features that use your own provider key. Nothing is sent anywhere until you run an action, and every result is yours to edit or discard."
+        description="Ten features that run on your own provider key. Nothing leaves this machine until you run an action, and every result is yours to edit or discard."
         actions={
-          <Link to="/settings" className={btnSecondary}>
-            <Settings2 size={14} /> AI settings
-          </Link>
+          <>
+            <span className="hidden items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground sm:inline-flex">
+              <span
+                className={cn("h-1.5 w-1.5 rounded-full", ai.enabled && !blocker ? "bg-success" : "bg-warning")}
+                aria-hidden
+              />
+              {provider ? provider.label : "No provider"}
+              {ai.model ? <span className="font-mono text-foreground">{ai.model}</span> : null}
+              {provider?.local && <span className="text-success">local</span>}
+            </span>
+            <Link to="/settings" className={btnSecondary}>
+              <Settings2 size={14} /> AI settings
+            </Link>
+          </>
         }
       />
 
-      <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-accent-foreground">
-          <Sparkles className="h-3.5 w-3.5" />
-          {provider ? provider.label : "No provider"}
-          {ai.model ? ` · ${ai.model}` : ""}
-        </span>
-        {provider?.local && <span className="rounded-full bg-success-soft px-2.5 py-1 text-success">Runs locally</span>}
-        {!ai.enabled && <span className="rounded-full bg-warning-soft px-2.5 py-1 text-warning">AI is off</span>}
-      </div>
-
       {blocker && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2.5 text-sm text-warning">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-foreground">
           <span className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
             {blocker}
           </span>
-          <Link to="/settings" className="underline">
+          <Link to="/settings" className="font-medium underline underline-offset-2">
             Open AI settings
           </Link>
         </div>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <nav aria-label="AI features" className="grid gap-1 self-start sm:grid-cols-2 lg:grid-cols-1">
-          {AI_FEATURES.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setActive(f.id)}
-              aria-current={active === f.id ? "true" : undefined}
-              className={cn(
-                "flex items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors",
-                active === f.id
-                  ? "border-primary/40 bg-primary/10"
-                  : "border-transparent hover:border-border hover:bg-muted",
-              )}
-            >
-              <span className={cn("mt-0.5", active === f.id ? "text-primary" : "text-muted-foreground")}>
-                {FEATURE_ICON[f.id]}
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-medium leading-tight">{f.title}</span>
-                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{f.tagline}</span>
-              </span>
-            </button>
-          ))}
+      <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav
+          aria-label="AI features"
+          className="grid gap-0.5 self-start sm:grid-cols-2 lg:sticky lg:top-4 lg:grid-cols-1"
+        >
+          {AI_FEATURES.map((f) => {
+            const on = active === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setActive(f.id)}
+                aria-current={on ? "true" : undefined}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  on ? "bg-section-write-soft font-medium text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                <span className={on ? "text-section-write" : undefined}>{FEATURE_ICON[f.id]}</span>
+                <span className="truncate">{f.title}</span>
+              </button>
+            );
+          })}
         </nav>
 
-        <div className="min-w-0 space-y-3">
-          <div className="rounded-lg border border-border bg-card/60 px-3 py-2">
-            <p className="font-display text-sm font-semibold">{feature.title}</p>
-            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{feature.description}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            Model for this feature: <span className="font-mono text-foreground">{modelForFeature(ai, active)}</span>
-          </div>
+        <div className="ai-stage min-w-0">
+          <header className="mb-4 flex flex-wrap items-start gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-section-write-soft text-section-write">
+              {FEATURE_ICON[active]}
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 className="font-display text-lg font-semibold leading-tight tracking-[-0.01em]">{feature.title}</h2>
+              <p className="mt-1 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">{feature.description}</p>
+            </div>
+            <span className="shrink-0 rounded-md bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground" title="Model for this feature">
+              {modelForFeature(ai, active)}
+            </span>
+          </header>
           <PanelFor />
         </div>
       </div>

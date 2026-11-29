@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Bookmark, BookmarkCheck, Trash2, Search, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
-import { PageHeader, Button, btnPrimary, inputCls, Field, Select } from "@/components/common";
+import { PageHeader, Button, btnPrimary, inputCls, Field, Select, EmptyState } from "@/components/common";
 import {
   useSavedViews,
   saveSavedViews,
@@ -107,7 +107,7 @@ export function SavedViewsPage() {
 
         {/* Existing views */}
         {views.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No saved views yet. Apply filters in search then save them above.</p>
+          <EmptyState compact icon={<Bookmark className="h-5 w-5" />} title="No saved views yet" body="Name a set of filters above and it appears here, ready to reopen in one click." />
         ) : (
           <div className="divide-y divide-border rounded-xl border border-border">
             {[...views].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.useCount - a.useCount).map((v) => (

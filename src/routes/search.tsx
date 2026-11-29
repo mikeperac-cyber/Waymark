@@ -111,9 +111,9 @@ export function SearchPage() {
             {q && <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>}
           </div>
           <div className="flex flex-wrap gap-2">
-            <Select value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }, { value: "docs", label: "Documents" }]} />
-            <Select value={tagFilter} onChange={setTagFilter} options={[{ value: "", label: "All tags" }, ...tags.map((t) => ({ value: t.name, label: t.name }))]} />
-            <Select value={sort} onChange={setSort} options={[{ value: "relevance", label: "Relevance" }, { value: "date-desc", label: "Recently updated" }, { value: "date-asc", label: "Oldest" }, { value: "due-date-asc", label: "Due soon" }, { value: "favorited", label: "Favorited" }]} />
+            <Select className="w-auto" value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }, { value: "docs", label: "Documents" }]} />
+            <Select className="w-auto" value={tagFilter} onChange={setTagFilter} options={[{ value: "", label: "All tags" }, ...tags.map((t) => ({ value: t.name, label: t.name }))]} />
+            <Select className="w-auto" value={sort} onChange={setSort} options={[{ value: "relevance", label: "Relevance" }, { value: "date-desc", label: "Recently updated" }, { value: "date-asc", label: "Oldest" }, { value: "due-date-asc", label: "Due soon" }, { value: "favorited", label: "Favorited" }]} />
             <button className={btnPrimary} onClick={handleSearch}><Search className="h-3.5 w-3.5" />Search</button>
           </div>
         </div>

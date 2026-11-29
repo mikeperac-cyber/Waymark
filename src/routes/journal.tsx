@@ -1,134 +1,100 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Calendar,
-  Smile,
-  Activity,
-  Edit,
-  Save,
-  Archive,
-  X,
   ChevronLeft,
   ChevronRight,
+  Save,
+  Hash,
+  Laugh,
+  Smile,
+  Meh,
+  Frown,
+  Annoyed,
+  BookOpen,
+  type LucideIcon,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import type { JournalEntry, JournalMood } from "@/lib/types";
-import {
-  PageHeader,
-  Panel,
-  btnPrimary,
-  btnSecondary,
-  btnGhost,
-  btnIcon,
-  inputCls,
-  AutoTextarea,
-} from "@/components/common";
+import type { JournalMood } from "@/lib/types";
+import { PageHeader, btnPrimary, btnGhost, AutoTextarea } from "@/components/common";
 import { cn } from "@/lib/utils";
 import { today, addDays, compareDates, formatDate } from "@/lib/dates";
 import { toast } from "sonner";
 
-const MOODS: { value: JournalMood; label: string; icon: string }[] = [
-  { value: "great", label: "Great", icon: "😄" },
-  { value: "good", label: "Good", icon: "🙂" },
-  { value: "okay", label: "Okay", icon: "😐" },
-  { value: "rough", label: "Rough", icon: "😞" },
-  { value: "bad", label: "Bad", icon: "😔" },
+const MOODS: { value: JournalMood; label: string; icon: LucideIcon; tone: string }[] = [
+  { value: "great", label: "Great", icon: Laugh, tone: "bg-success" },
+  { value: "good", label: "Good", icon: Smile, tone: "bg-success/50" },
+  { value: "okay", label: "Okay", icon: Meh, tone: "bg-status-idea/45" },
+  { value: "rough", label: "Rough", icon: Frown, tone: "bg-warning" },
+  { value: "bad", label: "Bad", icon: Annoyed, tone: "bg-destructive" },
 ];
+const moodMeta = (m: JournalMood) => MOODS.find((x) => x.value === m) ?? MOODS[2]!;
+
+const longDate = (d: string) =>
+  new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
 export function JournalPage() {
-  const navigate = useNavigate();
-  const data = useStore((s) => s.data);
+  const entries = useStore((s) => s.data.journalEntries);
   const journalEntryForDate = useStore((s) => s.journalEntryForDate);
   const saveJournalEntry = useStore((s) => s.saveJournalEntry);
-  const defaultMood = useStore(
-    (s) => s.data.settings.premium.defaultJournalMood,
-  );
+  const defaultMood = useStore((s) => s.data.settings.premium.defaultJournalMood);
 
   const [date, setDate] = useState(today());
   const entry = journalEntryForDate(date);
-  const [draft, setDraft] = useState({
-    title: entry?.title ?? "",
-    body: entry?.body ?? "",
-    mood: entry?.mood ?? defaultMood,
-    tags: entry?.tags ?? [],
-  });
+  const blank = { title: "", body: "", mood: defaultMood, tags: [] as string[] };
+  const fromEntry = (e = entry) => (e ? { title: e.title, body: e.body, mood: e.mood, tags: e.tags } : blank);
+  const [draft, setDraft] = useState(fromEntry);
+  const [tagText, setTagText] = useState(draft.tags.join(", "));
 
-  // Reset draft when the date changes
+  // Reset the draft when the date changes.
   useEffect(() => {
-    const current = journalEntryForDate(date);
-    setDraft({
-      title: current?.title ?? "",
-      body: current?.body ?? "",
-      mood: current?.mood ?? defaultMood,
-      tags: current?.tags ?? [],
-    });
+    const next = fromEntry(journalEntryForDate(date));
+    setDraft(next);
+    setTagText(next.tags.join(", "));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [date, defaultMood, journalEntryForDate]);
 
-  const prevDate = addDays(date, -1);
-  const nextDate = addDays(date, 1);
-  const isToday = compareDates(date, today()) === 0;
-  const hasEntry = Boolean(entry);
+  const isToday = date === today();
+  const canGoForward = compareDates(addDays(date, 1), today()) <= 0;
+  const empty = !draft.title.trim() && !draft.body.trim();
+  const saved = fromEntry();
+  const dirty =
+    draft.title !== saved.title ||
+    draft.body !== saved.body ||
+    draft.mood !== saved.mood ||
+    draft.tags.join() !== saved.tags.join();
+  const words = draft.body.trim() ? draft.body.trim().split(/\s+/).length : 0;
 
   const save = useCallback(() => {
-    saveJournalEntry({
-      date,
-      title: draft.title.trim(),
-      body: draft.body.trim(),
-      mood: draft.mood,
-      tags: draft.tags,
-    });
+    if (empty) return;
+    saveJournalEntry({ date, title: draft.title.trim(), body: draft.body.trim(), mood: draft.mood, tags: draft.tags });
     toast.success("Journal entry saved");
-  }, [date, draft, saveJournalEntry]);
+  }, [date, draft, empty, saveJournalEntry]);
 
-  const moodBtn = (m: JournalMood) => {
-    const active = draft.mood === m;
-    return (
-      <button
-        type="button"
-        onClick={() => setDraft({ ...draft, mood: m })}
-        aria-pressed={active}
-        aria-label={MOODS.find((x) => x.value === m)!.label}
-        className={cn(
-          "flex flex-col items-center gap-1 px-3 py-2 rounded-lg border transition-colors",
-          active
-            ? "border-bg-muted bg-muted text-foreground"
-            : "border-border text-muted-foreground hover:bg-muted hover:border-border",
-        )}
-      >
-        <span className="text-lg">{MOODS.find((x) => x.value === m)!.icon}</span>
-        <span className="text-xs font-medium">{MOODS.find((x) => x.value === m)!.label}</span>
-      </button>
-    );
-  };
+  // Last 14 days, oldest first, so the strip reads left to right like a calendar.
+  const strip = Array.from({ length: 14 }, (_, i) => addDays(today(), i - 13));
+  const byDate = new Map(entries.map((e) => [e.date, e]));
+  const recent = entries.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
 
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
         title="Daily Journal"
-        description={
-          formatDate(date) +
-          (hasEntry ? ` · ${draft.mood} mood` : "")
-        }
+        description={isToday ? `Today, ${longDate(date)}` : longDate(date)}
         actions={
-          <div className="flex items-center gap-2">
-            <button
-              className={btnGhost}
-              onClick={() => setDate(prevDate)}
-              disabled={compareDates(prevDate, today()) > 0}
-              aria-label="Previous day"
-            >
+          <div className="flex items-center rounded-md border border-border bg-card p-0.5">
+            <button className={cn(btnGhost, "h-7 px-2")} onClick={() => setDate(addDays(date, -1))} aria-label="Previous day">
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
-              className={cn(btnSecondary, isToday && "bg-success text-success-foreground")}
+              className={cn(btnGhost, "h-7 px-2.5", isToday && "text-foreground")}
               onClick={() => setDate(today())}
+              disabled={isToday}
             >
-              <Calendar className="h-4 w-4" /> Today
+              Today
             </button>
             <button
-              className={btnGhost}
-              onClick={() => setDate(nextDate)}
-              disabled={compareDates(nextDate, today()) > 0}
+              className={cn(btnGhost, "h-7 px-2")}
+              onClick={() => setDate(addDays(date, 1))}
+              disabled={!canGoForward}
               aria-label="Next day"
             >
               <ChevronRight className="h-4 w-4" />
@@ -137,155 +103,178 @@ export function JournalPage() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        {/* Editor */}
-        <Panel
-          title="Today's entry"
-          hue="write"
-          icon={<Edit className="h-4 w-4" />}
-          className="flex flex-col min-h-0"
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
+        {/* The sheet: one surface, fields without boxes, so it reads like a page. */}
+        <section
+          className="panel flex flex-col"
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+              e.preventDefault();
+              save();
+            }
+          }}
         >
-          <div className="mb-4">
-            <label className="mb-1 block text-xs font-medium text-muted-foreground">
-              Title
-            </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-3">
+            <div role="radiogroup" aria-label="Mood" className="flex items-center gap-1">
+              {MOODS.map((m) => {
+                const active = draft.mood === m.value;
+                const Icon = m.icon;
+                return (
+                  <button
+                    key={m.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setDraft({ ...draft, mood: m.value })}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "bg-section-write-soft text-section-write"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-xs text-muted-foreground">
+              {dirty ? (entry ? "Unsaved changes" : "New entry") : entry ? "Saved" : "Nothing written yet"}
+            </span>
+          </div>
+
+          <div className="px-6 pt-5">
             <input
-              className={inputCls}
+              className="w-full bg-transparent font-display text-2xl font-semibold tracking-[-0.015em] outline-none placeholder:text-muted-foreground/60"
               value={draft.title}
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-              placeholder="What's on your mind today…"
+              placeholder="Give the day a title"
+              aria-label="Title"
             />
-          </div>
-
-          <div className="mb-4 flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">Mood</span>
-            <div className="flex gap-2 flex-wrap">{MOODS.map((m) => moodBtn(m.value))}</div>
-          </div>
-
-          <div className="mb-4 flex items-end gap-2">
-            <label className="mb-0 text-xs font-medium text-muted-foreground shrink-0">
-              Tags
+            <label className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Hash className="h-3.5 w-3.5 shrink-0" />
+              <input
+                className="w-full bg-transparent outline-none placeholder:text-muted-foreground/60"
+                value={tagText}
+                onChange={(e) => {
+                  setTagText(e.target.value);
+                  setDraft({
+                    ...draft,
+                    tags: e.target.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
+                  });
+                }}
+                placeholder="tags, comma separated"
+                aria-label="Tags"
+              />
             </label>
-            <input
-              className={cn(inputCls, "flex-1")}
-              value={draft.tags.join(", ")}
-              onChange={(e) =>
-                setDraft({
-                  ...draft,
-                  tags: e.target.value
-                    .split(",")
-                    .map((t) => t.trim().toLowerCase())
-                    .filter(Boolean),
-                })
-              }
-              placeholder="work, health, ideas"
-            />
           </div>
 
           <AutoTextarea
             value={draft.body}
             onChange={(v) => setDraft({ ...draft, body: v })}
-            placeholder="Write about your day — what went well, what didn't, what you're grateful for…"
-            minRows={18}
-            className="flex-1 min-h-[400px]"
+            placeholder="What went well, what didn't, what you're grateful for…"
+            minRows={16}
+            className="min-h-[22rem] rounded-none border-0 bg-transparent px-6 py-5 text-[0.9375rem] leading-7 focus:ring-0"
           />
 
-          <div className="mt-4 flex justify-between items-center">
-            <span className="text-xs text-muted-foreground">
-              {draft.body.length} characters
+          <div className="flex items-center gap-3 border-t border-border px-6 py-3">
+            <span className="tabular text-xs text-muted-foreground">
+              {words} {words === 1 ? "word" : "words"}
             </span>
-            <button
-              className={cn(btnPrimary, "px-4 py-2")}
-              onClick={save}
-              disabled={!draft.title.trim() && !draft.body.trim()}
-            >
-              <Save className="h-4 w-4" /> Save entry
-            </button>
-          </div>
-        </Panel>
-
-        {/* Sidebar: history + mood trend */}
-        <div className="flex flex-col gap-4">
-          <Panel
-            title="Mood"
-            hue="capture"
-            icon={<Smile className="h-4 w-4" />}
-            className="h-[120px] flex flex-col"
-          >
-            <div className="flex-1 flex items-center justify-center gap-2">
-              <span className="text-2xl">
-                {MOODS.find((x) => x.value === draft.mood)!.icon}
-              </span>
-              <span className="text-sm font-medium">{draft.mood}</span>
-            </div>
-          </Panel>
-
-          <Panel
-            title="Recent entries"
-            hue="capture"
-            icon={<Activity className="h-4 w-4" />}
-            className="flex-1 min-h-0 overflow-hidden"
-          >
-            <div className="min-h-0 flex-1 overflow-y-auto space-y-2">
-              {data.journalEntries
-                .slice()
-                .sort((a, b) => b.date.localeCompare(a.date))
-                .slice(0, 10)
-                .map((e) => (
-                  <button
-                    key={e.id}
-                    onClick={() => {
-                      setDate(e.date);
-                      setDraft({
-                        title: e.title,
-                        body: e.body,
-                        mood: e.mood,
-                        tags: e.tags,
-                      });
-                    }}
-                    className={cn(
-                      "row text-left",
-                      e.date === date && "bg-muted border-border",
-                    )}
-                  >
-                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full">
-                      {MOODS.find((x) => x.value === e.mood)!.icon}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-sm">
-                      {e.title || "Untitled"}
-                    </span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground tabular">
-                      {formatDate(e.date)}
-                    </span>
-                  </button>
-                ))}
-            </div>
-            {data.journalEntries.length === 0 && (
-              <p className="text-xs text-muted-foreground text-center py-4">
-                No entries yet. Write your first one above.
-              </p>
-            )}
-          </Panel>
-
-          <Panel
-            title="Quick actions"
-            hue="system"
-            icon={<Archive className="h-4 w-4" />}
-            className="h-[120px] flex flex-col"
-          >
-            <div className="flex-1 flex items-center justify-center gap-2">
-              <button
-                className={btnGhost}
-                onClick={() => {
-                  setDraft({ title: "", body: "", mood: defaultMood, tags: [] });
-                  toast.info("Draft cleared");
-                }}
-              >
-                <X className="h-3.5 w-3.5" /> Clear draft
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              <span className="kbd">Ctrl</span> <span className="kbd">S</span> to save
+            </span>
+            <div className="ml-auto flex items-center gap-2">
+              {dirty && (
+                <button
+                  className={btnGhost}
+                  onClick={() => {
+                    setDraft(saved);
+                    setTagText(saved.tags.join(", "));
+                  }}
+                >
+                  Discard changes
+                </button>
+              )}
+              <button className={btnPrimary} onClick={save} disabled={empty || !dirty}>
+                <Save className="h-4 w-4" /> Save entry
               </button>
             </div>
-          </Panel>
-        </div>
+          </div>
+        </section>
+
+        <aside className="flex flex-col gap-6">
+          <section>
+            <h2 className="mb-2.5 font-display text-sm font-semibold">Last 14 days</h2>
+            <div className="grid grid-cols-7 gap-1.5">
+              {strip.map((d) => {
+                const e = byDate.get(d);
+                const label = new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { weekday: "narrow" });
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDate(d)}
+                    title={`${formatDate(d)}${e ? ` · ${moodMeta(e.mood).label}` : " · no entry"}`}
+                    aria-label={`${formatDate(d)}${e ? `, ${moodMeta(e.mood).label}` : ", no entry"}`}
+                    aria-current={d === date ? "date" : undefined}
+                    className={cn(
+                      "flex aspect-square flex-col items-center justify-center rounded-md text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      e ? cn(moodMeta(e.mood).tone, "text-background") : "bg-muted text-muted-foreground hover:bg-accent",
+                      d === date && "ring-2 ring-foreground/70 ring-offset-2 ring-offset-background",
+                    )}
+                  >
+                    <span className="font-medium">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2.5 flex flex-wrap gap-x-3 gap-y-1">
+              {MOODS.map((m) => (
+                <span key={m.value} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <span className={cn("h-2 w-2 rounded-full", m.tone)} />
+                  {m.label}
+                </span>
+              ))}
+            </div>
+          </section>
+
+          <section>
+            <h2 className="mb-1.5 font-display text-sm font-semibold">Recent entries</h2>
+            {recent.length === 0 ? (
+              <div className="flex items-start gap-2.5 rounded-lg border border-dashed border-border p-3 text-xs leading-relaxed text-muted-foreground">
+                <BookOpen className="mt-0.5 h-4 w-4 shrink-0" />
+                Entries you save show up here, newest first.
+              </div>
+            ) : (
+              <ul className="-mx-2.5">
+                {recent.map((e) => {
+                  const Icon = moodMeta(e.mood).icon;
+                  return (
+                    <li key={e.id}>
+                      <button
+                        onClick={() => setDate(e.date)}
+                        className={cn("row w-full items-start text-left", e.date === date && "bg-muted")}
+                      >
+                        <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{e.title || "Untitled"}</span>
+                          {e.body && (
+                            <span className="block truncate text-xs text-muted-foreground">{e.body}</span>
+                          )}
+                        </span>
+                        <span className="tabular shrink-0 pt-0.5 text-[11px] text-muted-foreground">
+                          {formatDate(e.date)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </aside>
       </div>
     </div>
   );

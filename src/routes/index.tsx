@@ -570,7 +570,7 @@ export function Dashboard() {
               const done = h.checks.some((c) => c.date === t && c.done);
               return (
                 <button key={h.id} onClick={() => toggleHabitCheck(h.id, t)} className="row w-full text-left">
-                  <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded border", done ? "bg-success border-success text-white" : "border-border")}>
+                  <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded border", done ? "bg-success border-success text-background" : "border-border")}>
                     {done ? "✓" : ""}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm">{h.name}</span>

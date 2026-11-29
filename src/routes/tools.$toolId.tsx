@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { useState } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 import {
@@ -91,7 +92,7 @@ export function ToolPage() {
         <select
           aria-label="Tool status"
           value={tool.status}
-          className={`${inputCls} w-auto`}
+          className={cn(inputCls, "w-auto")}
           onChange={(e) => updateTool(toolId, { status: e.target.value as typeof tool.status })}
         >
           {TOOL_STATUSES.map((s) => (
@@ -111,7 +112,7 @@ export function ToolPage() {
         </span>
         <select
           aria-label="Tool rating"
-          className={`${inputCls} w-auto`}
+          className={cn(inputCls, "w-auto")}
           value={tool.rating}
           onChange={(e) => updateTool(toolId, { rating: Number(e.target.value) })}
         >

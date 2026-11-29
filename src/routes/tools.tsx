@@ -59,6 +59,7 @@ export function ToolsPage() {
         <div className="grid gap-5 lg:grid-cols-3">
           {TOOL_STATUSES.map((status) => {
             const colTools = tools.filter((t) => t.status === status.value);
+            if (!colTools.length) return null;
             return (
               <section key={status.value}>
                 <h2 className="eyebrow mb-3">

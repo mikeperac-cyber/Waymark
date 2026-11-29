@@ -75,7 +75,7 @@ export function RemindersPage() {
       />
       <select
         aria-label="Reminder filter"
-        className={`${inputCls} mb-5 w-auto`}
+        className={cn(inputCls, "mb-5 w-auto")}
         value={filter}
         onChange={(e) => {
           setFilter(e.target.value);

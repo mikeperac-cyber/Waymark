@@ -156,23 +156,43 @@ export function ReviewPage() {
         <div className="grid gap-6 md:grid-cols-2">
           <div>
             <p className="mb-2 text-xs font-medium text-muted-foreground">Tasks completed</p>
-            <svg viewBox="0 0 400 120" className="w-full h-24" preserveAspectRatio="none">
-              {tasksByDay.map((d, i) => {
-                const barW = 400 / tasksByDay.length;
-                const h = (d.value / maxTasks) * 100;
-                return <rect key={d.day} x={i * barW + 1} y={120 - h} width={Math.max(1, barW - 2)} height={h} className="fill-success" rx="2" />;
-              })}
-            </svg>
+            <div className="relative">
+              <svg viewBox="0 0 400 120" className="w-full h-24" preserveAspectRatio="none" aria-hidden>
+                {tasksByDay.map((d, i) => {
+                  const barW = 400 / tasksByDay.length;
+                  const h = (d.value / maxTasks) * 100;
+                  return (
+                    <g key={d.day}>
+                      <rect x={i * barW + 1} y={0} width={Math.max(1, barW - 2)} height={120} className="fill-muted" rx="2" />
+                      <rect x={i * barW + 1} y={120 - h} width={Math.max(1, barW - 2)} height={h} className="fill-success" rx="2" />
+                    </g>
+                  );
+                })}
+              </svg>
+              {tasksByDay.every((d) => !d.value) && (
+                <p className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">No tasks completed in this range.</p>
+              )}
+            </div>
           </div>
           <div>
             <p className="mb-2 text-xs font-medium text-muted-foreground">Focus minutes</p>
-            <svg viewBox="0 0 400 120" className="w-full h-24" preserveAspectRatio="none">
-              {focusByDay.map((d, i) => {
-                const barW = 400 / focusByDay.length;
-                const h = (d.value / maxFocus) * 100;
-                return <rect key={d.day} x={i * barW + 1} y={120 - h} width={Math.max(1, barW - 2)} height={h} className="fill-section-plan" rx="2" />;
-              })}
-            </svg>
+            <div className="relative">
+              <svg viewBox="0 0 400 120" className="w-full h-24" preserveAspectRatio="none" aria-hidden>
+                {focusByDay.map((d, i) => {
+                  const barW = 400 / focusByDay.length;
+                  const h = (d.value / maxFocus) * 100;
+                  return (
+                    <g key={d.day}>
+                      <rect x={i * barW + 1} y={0} width={Math.max(1, barW - 2)} height={120} className="fill-muted" rx="2" />
+                      <rect x={i * barW + 1} y={120 - h} width={Math.max(1, barW - 2)} height={h} className="fill-section-plan" rx="2" />
+                    </g>
+                  );
+                })}
+              </svg>
+              {focusByDay.every((d) => !d.value) && (
+                <p className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">No focus sessions in this range.</p>
+              )}
+            </div>
           </div>
         </div>
       </Panel>

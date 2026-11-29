@@ -40,6 +40,7 @@ import {
   Sidebar as SidebarIcon,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   CircleHelp,
   Info,
   Keyboard,
@@ -324,6 +325,27 @@ function Sidebar({
   const collapsed = sidebarMode === "collapsed";
   const widthCls = collapsed ? "w-16" : "w-60";
 
+  // Folded nav groups are a per-viewer convenience; storage may be unavailable.
+  const [folded, setFolded] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem("waymark.nav.folded") ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const toggleGroup = (id: string) =>
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      try {
+        localStorage.setItem("waymark.nav.folded", JSON.stringify([...next]));
+      } catch {}
+      return next;
+    });
+  const pathname = useRouterState({ select: (s) => s.location.pathname }).replace(/\/+$/, "") || "/";
+  const isActive = (to: string, exact?: boolean) =>
+    exact ? pathname === to : pathname === to || pathname.startsWith(to.endsWith("/") ? to : `${to}/`);
+
   if (sidebarMode === "hidden") return null;
 
   return (
@@ -384,16 +406,31 @@ function Sidebar({
       )}
 
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-        {SECTIONS.map((section) => (
+        {SECTIONS.map((section) => {
+          // A folded group still shows the page you are on, so you never lose your place.
+          const isFolded = !collapsed && folded.has(section.id);
+          const routes = isFolded ? section.routes.filter((r) => isActive(r.to, r.exact)) : section.routes;
+          return (
           <div key={section.id} className="mb-3 last:mb-0">
             {!collapsed && (
-              <div className="nav-section" style={{ "--nav-hue": section.railHue } as CSSProperties}>
+              <button
+                type="button"
+                onClick={() => toggleGroup(section.id)}
+                aria-expanded={!isFolded}
+                title={isFolded ? `Show ${section.label}` : `Hide ${section.label}`}
+                className="nav-section nav-section-toggle w-full"
+                style={{ "--nav-hue": section.railHue } as CSSProperties}
+              >
                 <span className="nav-section-dot" />
                 {section.label}
-              </div>
+                {isFolded && section.routes.length > routes.length && (
+                  <span className="nav-count ml-1">{section.routes.length - routes.length}</span>
+                )}
+                <ChevronDown className={cn("nav-section-chevron ml-auto h-3 w-3", isFolded && "-rotate-90")} />
+              </button>
             )}
             <div className="space-y-px">
-              {section.routes.map((route) => (
+              {routes.map((route) => (
                 <NavItem
                   key={route.to}
                   to={route.to}
@@ -406,7 +443,8 @@ function Sidebar({
               ))}
             </div>
           </div>
-        ))}
+          );
+        })}
         {!collapsed && pinnedViews.length > 0 && (
           <div className="mb-3">
             <div className="nav-section" style={{ "--nav-hue": "var(--section-curate-railed)" } as CSSProperties}>
