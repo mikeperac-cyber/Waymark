@@ -212,9 +212,12 @@ try {
           const providerSelect = labelled("Provider");
           const options = providerSelect ? [...providerSelect.querySelectorAll("option")] : [];
           const ids = options.map((o) => o.value);
+          const names = options.map((o) => (o.textContent || "").trim());
           return {
             heading: /AI & providers/i.test(body),
             providerCount: ids.length,
+            providerIds: ids,
+            providerNames: names,
             hasCustom: ids.includes("custom"),
             hasOpenAICompatible: ids.includes("openai-compatible"),
             model: Boolean(labelled("Model")),
@@ -231,7 +234,24 @@ try {
       );
 
       check("settings shows AI & providers", aiSettings.heading === true);
-      check("providers listed in packaged app", aiSettings.providerCount === 22, `options=${aiSettings.providerCount}`);
+
+      // BYOK breadth is a product promise, so assert it from the installed UI:
+      // at least fifteen distinct providers, each with a display name, plus an
+      // escape hatch for any OpenAI-compatible or custom endpoint.
+      const providerIds = aiSettings.providerIds ?? [];
+      const providerNames = aiSettings.providerNames ?? [];
+      const distinctNames = [...new Set(providerNames)];
+      console.log(`     providers (${providerIds.length}): ${providerNames.join(", ")}`);
+      check(
+        "at least fifteen AI providers selectable",
+        providerIds.length >= 15,
+        `count=${providerIds.length}`,
+      );
+      check(
+        "every provider has a distinct display name",
+        providerNames.length === providerIds.length && distinctNames.length === providerNames.length && providerNames.every((name) => name.length > 0),
+        `ids=${providerIds.length} names=${providerNames.length} distinct=${distinctNames.length}`,
+      );
       check("custom provider available", aiSettings.hasCustom === true);
       check("openai-compatible provider available", aiSettings.hasOpenAICompatible === true);
       check("model / base URL / key / temperature / token controls",
