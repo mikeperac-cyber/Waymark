@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from "react";
+import { useRouterState } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Plus, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
+import { ALL_ROUTES, sectionForPath } from "@/lib/sections";
 import type { LinkStatus, ToolStatus, Priority, TaskStatus } from "@/lib/types";
 import { LINK_STATUSES, TOOL_STATUSES, PRIORITIES, TASK_STATUSES } from "@/lib/types";
 
@@ -312,23 +314,52 @@ export function Tag({ children }: { children: ReactNode }) {
 
 /* ---------- Page scaffolding ---------- */
 
+/**
+ * The one page title block. Every screen uses it so a reader landing anywhere
+ * sees the same three levels: which section this is, the page itself, and one
+ * line saying what to do here. Screens only supply a title; the section label
+ * and the orientation line come from the section registry.
+ */
 export function PageHeader({
   title,
   count,
   description,
   actions,
   children,
+  plain,
 }: {
   title: string;
   count?: number | undefined;
   description?: string | undefined;
   actions?: ReactNode;
   children?: ReactNode;
+  /** Skip the section label — for a header nested inside another page. */
+  plain?: boolean;
 }) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  // `/search` and the detail routes outside the registry must not be mislabelled
+  // with the registry's fallback section.
+  const known = ALL_ROUTES.some((r) =>
+    r.exact ? clean === r.to : clean === r.to || clean.startsWith(`${r.to}/`),
+  );
+  const section = !plain && known ? sectionForPath(clean) : null;
+  const summary = description ?? section?.purpose;
+
   return (
     <div className="mb-6">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
+          {section && (
+            <p className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ background: section.hue }}
+                aria-hidden="true"
+              />
+              {section.label}
+            </p>
+          )}
           <div className="flex items-baseline gap-2.5">
             <h1 className="font-display text-[1.75rem] font-bold leading-[1.1] tracking-[-0.02em]">
               {title}
@@ -339,13 +370,13 @@ export function PageHeader({
               </span>
             )}
           </div>
-          {description && (
-            <p className="mt-1.5 max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-              {description}
+          {summary && (
+            <p className="mt-1.5 max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
+              {summary}
             </p>
           )}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {children}
     </div>
@@ -355,7 +386,7 @@ export function PageHeader({
 /** Filter / control row that sits directly under a PageHeader. */
 export function Toolbar({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-2 border-b border-border pb-3", className)}>
+    <div className={cn("mb-5 flex flex-wrap items-center gap-2 border-b border-border pb-3", className)}>
       {children}
     </div>
   );

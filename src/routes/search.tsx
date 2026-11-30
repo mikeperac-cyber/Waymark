@@ -100,6 +100,7 @@ export function SearchPage() {
     <div className="space-y-4">
       <PageHeader
         title="Search"
+        description="One query across links, tasks, notes, reminders, tools, and documents. Arrow keys move, Enter opens."
         actions={
           <div className="flex gap-2"><ExportButton /></div>
         }

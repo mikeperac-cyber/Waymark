@@ -11,6 +11,7 @@ import {
   inputCls,
   btnGhost,
   ConfirmDialog,
+  Toolbar,
 } from "@/components/common";
 import { ReminderDialog } from "@/components/dialogs";
 import { SelectAll } from "@/components/bulk-edit-bar";
@@ -60,6 +61,7 @@ export function RemindersPage() {
       <PageHeader
         title="Reminders"
         count={items.length}
+        description="One-off and repeating nudges, in time order. Snooze in bulk or clear the ones that are done."
         actions={
           <Button
             variant="primary"
@@ -73,19 +75,26 @@ export function RemindersPage() {
           </Button>
         }
       />
-      <select
-        aria-label="Reminder filter"
-        className={cn(inputCls, "mb-5 w-auto")}
-        value={filter}
-        onChange={(e) => {
-          setFilter(e.target.value);
-          setSelected(new Set());
-        }}
-      >
-        <option value="pending">Pending</option>
-        <option value="done">Completed</option>
-        <option value="all">All reminders</option>
-      </select>
+      <Toolbar>
+        <select
+          aria-label="Reminder filter"
+          className={cn(inputCls, "w-auto")}
+          value={filter}
+          onChange={(e) => {
+            setFilter(e.target.value);
+            setSelected(new Set());
+          }}
+        >
+          <option value="pending">Pending</option>
+          <option value="done">Completed</option>
+          <option value="all">All reminders</option>
+        </select>
+        {items.length > 0 && (
+          <div className="ml-auto flex items-center">
+            <SelectAll ids={ids} selected={selected} onChange={setSelected} />
+          </div>
+        )}
+      </Toolbar>
 
       {picked.length > 0 && (
         <div className="surface mb-3 flex flex-wrap items-center gap-2 px-3 py-2">
@@ -140,15 +149,9 @@ export function RemindersPage() {
 
       {!items.length && <EmptyState icon={<Bell />} title="No reminders here" body="" />}
 
-      {items.length > 0 && (
-        <div className="mb-1 px-1">
-          <SelectAll ids={ids} selected={selected} onChange={setSelected} />
-        </div>
-      )}
-
       <div className="divide-y divide-border">
         {items.map((r) => (
-          <div key={r.id} className="flex flex-wrap items-center gap-3 py-4">
+          <div key={r.id} className="flex flex-wrap items-center gap-3 px-1 py-4 transition-colors hover:bg-muted/30">
             <input
               type="checkbox"
               checked={selected.has(r.id)}

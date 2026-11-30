@@ -3,7 +3,9 @@ import { FileText, Plus, Table2, Archive, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { Doc } from "@/lib/types";
-import { PageHeader, Button, EmptyState, inputCls, Tag, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced } from "@/components/common";
+import { relativeTime } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 import { DocDialog } from "@/components/dialogs";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { bridge } from "@/lib/platform";
@@ -43,6 +45,7 @@ export function DocsPage() {
       <PageHeader
         title="Documents"
         count={docs.length}
+        description="Long-form documents, attached files, and editable tables — searchable down to the cell."
         actions={
           <div className="flex gap-2">
             <Button
@@ -70,16 +73,18 @@ export function DocsPage() {
           </div>
         }
       />
-      <div className="mb-5 flex flex-wrap items-center gap-3">
+      <Toolbar>
         <input
           aria-label="Search documents"
-          className={`${inputCls} max-w-sm`}
+          className={cn(inputCls, "max-w-xs")}
           placeholder="Search documents…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <SelectAll ids={docs.map((d) => d.id)} selected={selected} onChange={setSelected} />
-      </div>
+        <div className="ml-auto flex items-center">
+          <SelectAll ids={docs.map((d) => d.id)} selected={selected} onChange={setSelected} />
+        </div>
+      </Toolbar>
       <BulkEditBar type="doc" ids={[...selected]} onClear={() => setSelected(new Set())} />
       {!docs.length && (
         <EmptyState
@@ -92,9 +97,9 @@ export function DocsPage() {
           }
         />
       )}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
         {docs.map((d) => (
-          <article key={d.id} className="surface surface-interactive p-4 transition-colors">
+          <article key={d.id} className="surface surface-interactive flex flex-col p-4 transition-colors">
             <div className="flex items-start gap-2">
               <input
                 type="checkbox"
@@ -108,16 +113,16 @@ export function DocsPage() {
                   setSelected(next);
                 }}
               />
-              <Button
-                variant="ghost"
-                className="min-w-0 flex-1 p-0 text-left text-foreground"
+              <button
+                type="button"
+                className="min-w-0 flex-1 truncate text-left font-display text-base font-semibold leading-snug tracking-[-0.01em] hover:text-primary"
                 onClick={() => {
                   setEditing(d);
                   setOpen(true);
                 }}
               >
                 {d.title}
-              </Button>
+              </button>
               <Button
                 variant="icon"
                 title="Archive document"
@@ -173,6 +178,10 @@ export function DocsPage() {
               ))}
             </div>
             <RelatedItems type="doc" id={d.id} tags={d.tags} />
+            <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-[11px] text-muted-foreground">
+              <span>{d.tables.length ? "Table" : d.attachments.length ? "File" : "Text"}</span>
+              <span className="tabular">Updated {relativeTime(d.updatedAt)}</span>
+            </div>
           </article>
         ))}
       </div>

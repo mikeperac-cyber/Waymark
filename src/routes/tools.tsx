@@ -4,7 +4,8 @@ import { Wrench, Plus } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { TOOL_STATUSES } from "@/lib/types";
 import { pageHead } from "@/lib/page-head";
-import { PageHeader, Button, EmptyState, inputCls, Tag, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced } from "@/components/common";
+import { cn } from "@/lib/utils";
 import { ToolDialog } from "@/components/dialogs";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
 
@@ -29,6 +30,7 @@ export function ToolsPage() {
       <PageHeader
         title="Tools"
         count={tools.length}
+        description="Everything you are evaluating, adopting, or relying on — grouped by how far it has got."
         actions={
           <Button variant="primary" onClick={() => setOpen(true)}>
             <Plus size={16} />
@@ -36,16 +38,18 @@ export function ToolsPage() {
           </Button>
         }
       />
-      <div className="mb-5 flex flex-wrap items-center gap-3">
+      <Toolbar>
         <input
           aria-label="Search tools"
-          className={`${inputCls} max-w-sm`}
+          className={cn(inputCls, "max-w-xs")}
           placeholder="Search tools…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <SelectAll ids={tools.map((t) => t.id)} selected={selected} onChange={setSelected} />
-      </div>
+        <div className="ml-auto flex items-center">
+          <SelectAll ids={tools.map((t) => t.id)} selected={selected} onChange={setSelected} />
+        </div>
+      </Toolbar>
       <BulkEditBar type="tool" ids={[...selected]} onClear={() => setSelected(new Set())} />
       {!tools.length ? (
         <EmptyState
@@ -56,7 +60,7 @@ export function ToolsPage() {
           onAction={() => setOpen(true)}
         />
       ) : (
-        <div className="grid gap-5 lg:grid-cols-3">
+        <div className="grid items-start gap-5 lg:grid-cols-3">
           {TOOL_STATUSES.map((status) => {
             const colTools = tools.filter((t) => t.status === status.value);
             if (!colTools.length) return null;
@@ -71,7 +75,7 @@ export function ToolsPage() {
                       key={t.id}
                       to="/tools/$toolId"
                       params={{ toolId: t.id }}
-                      className="block rounded-lg border border-border bg-card p-4 transition-colors hover:border-primary"
+                      className="surface surface-interactive flex h-full flex-col p-4"
                     >
                       <div className="flex items-start gap-2">
                         <input
@@ -87,7 +91,7 @@ export function ToolsPage() {
                             setSelected(next);
                           }}
                         />
-                        <h3 className="font-display font-semibold">{t.name}</h3>
+                        <h3 className="font-display text-base font-semibold leading-snug tracking-[-0.01em] hover:text-primary">{t.name}</h3>
                       </div>
                       {t.description && (
                         <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">

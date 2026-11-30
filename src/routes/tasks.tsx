@@ -120,11 +120,10 @@ export function TasksPage() {
             </option>
           ))}
         </select>
+        <div className="ml-auto flex items-center">
+          <SelectAll ids={tasks.map((x) => x.id)} selected={selected} onChange={setSelected} />
+        </div>
       </Toolbar>
-
-      <div className="mb-3 flex items-center gap-3">
-        <SelectAll ids={tasks.map((x) => x.id)} selected={selected} onChange={setSelected} />
-      </div>
       <BulkEditBar type="task" ids={[...selected]} onClear={() => setSelected(new Set())} />
 
       {!tasks.length && <EmptyState icon={<ListChecks />} title="No tasks here" body="" />}

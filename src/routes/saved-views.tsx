@@ -65,11 +65,15 @@ export function SavedViewsPage() {
 
   return (
     <>
-      <PageHeader title="Saved Views" count={views.length} />
-      <div className="max-w-2xl space-y-6">
+      <PageHeader
+        title="Saved views"
+        count={views.length}
+        description="Reusable searches — a scope, a sort, and optional tags — that reopen in one click or pin to the sidebar."
+      />
+      <div className="max-w-3xl space-y-6">
         {/* Save current filters */}
         <section className="surface space-y-3 p-4">
-          <h2 className="text-sm font-semibold">Save current filters as a view</h2>
+          <h2 className="font-display text-base font-semibold tracking-[-0.01em]">Save current filters as a view</h2>
           <div className="grid gap-3 sm:grid-cols-4">
             <Field label="Name">
               <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Urgent tasks…" />

@@ -90,7 +90,7 @@ export function ArchivePage() {
       </Toolbar>
       {!items.length && <EmptyState icon={<Archive />} title="Archive is empty" body="" />}
       {items.map((x) => (
-        <div key={`${x.type}:${x.id}`} className="flex items-center gap-3 border-b border-border py-3">
+        <div key={`${x.type}:${x.id}`} className="flex items-center gap-3 border-b border-border px-1 py-3 transition-colors hover:bg-muted/30">
           <div className="min-w-0 flex-1">
             <p className="break-words font-medium">{x.title}</p>
             <p className="text-xs text-muted-foreground">

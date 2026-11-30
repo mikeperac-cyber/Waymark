@@ -40,6 +40,7 @@ export function NotesPage() {
       <PageHeader
         title="Notes"
         count={notes.length}
+        description="Plain-text notes you can pin, tag, and cross-link with [[note titles]]. The newest and pinned notes come first."
         actions={
           <Button
             variant="primary"
@@ -101,9 +102,9 @@ export function NotesPage() {
         </div>
       )}
       {!notes.length && <EmptyState icon={<StickyNote />} title="No notes here" body="" />}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
         {notes.map((n) => (
-          <article key={n.id} className="rounded-lg border border-border bg-card p-4">
+          <article key={n.id} className="surface surface-interactive flex flex-col p-4">
             <div className="flex items-start gap-2">
               <input
                 type="checkbox"
@@ -117,16 +118,16 @@ export function NotesPage() {
                   setSelected(next);
                 }}
               />
-              <Button
-                variant="ghost"
-                className="min-w-0 flex-1 p-0 text-left text-foreground"
+              <button
+                type="button"
+                className="min-w-0 flex-1 truncate text-left font-display text-base font-semibold leading-snug tracking-[-0.01em] hover:text-primary"
                 onClick={() => {
                   setEditing(n);
                   setOpen(true);
                 }}
               >
                 {n.title}
-              </Button>
+              </button>
               <Button
                 variant="icon"
                 title={n.pinned ? "Unpin note" : "Pin note"}
@@ -142,8 +143,8 @@ export function NotesPage() {
                 <Archive size={14} />
               </Button>
             </div>
-            <p className="my-3 line-clamp-6 whitespace-pre-wrap break-words text-sm text-muted-foreground">
-              {n.body}
+            <p className="mt-2 line-clamp-5 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+              {n.body || "Empty note"}
             </p>
             <div className="flex flex-wrap gap-1">
               {n.tags.map((t) => (

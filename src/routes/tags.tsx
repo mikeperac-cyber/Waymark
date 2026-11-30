@@ -3,7 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { Tags as TagsIcon, Pencil, Trash2, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { useStore, collectTags } from "@/lib/store";
-import { PageHeader, Button, EmptyState, inputCls, ConfirmDialog } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, inputCls, ConfirmDialog } from "@/components/common";
+import { cn } from "@/lib/utils";
 
 export function TagsPage() {
     const data = useStore((s) => s.data);
@@ -33,15 +34,23 @@ export function TagsPage() {
 
   return (
     <>
-      <PageHeader title="Tags" count={tags.length}>
+      <PageHeader
+        title="Tags"
+        count={tags.length}
+        description="Every label in the workspace, with where it is used. Rename or remove a tag once and it follows everywhere."
+      />
+      <Toolbar>
         <input
           aria-label="Search tags"
-          className={`${inputCls} mt-3 max-w-xs`}
+          className={cn(inputCls, "max-w-xs")}
           placeholder="Filter tags…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-      </PageHeader>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {visible.length} of {tags.length} shown
+        </span>
+      </Toolbar>
 
       {!visible.length ? (
         <EmptyState
@@ -54,7 +63,7 @@ export function TagsPage() {
           {visible.map((t) => {
             const isEditing = editing === t.name;
             return (
-              <div key={t.name} className="flex flex-wrap items-center gap-3 py-3">
+              <div key={t.name} className="flex flex-wrap items-center gap-3 py-3 hover:bg-muted/30">
                 <div className="min-w-0 flex-1 flex items-center gap-2">
                   <input
                     type="color"
@@ -147,7 +156,7 @@ export function TagsPage() {
             <h2 className="font-display text-lg font-semibold">Items tagged “{selectedTag}”</h2>
             <Button variant="ghost" onClick={() => setSelectedTag(null)}>Clear</Button>
           </div>
-          <div className="grid gap-5 md:grid-cols-3">
+          <div className="grid items-start gap-5 md:grid-cols-2 xl:grid-cols-4">
             {([
               ["Links", data.links.filter((x) => !x.archivedAt && x.tags.some((tag) => tag.toLowerCase() === selected)).map((x) => x.title)],
               ["Tools", data.tools.filter((x) => !x.archivedAt && x.tags.some((tag) => tag.toLowerCase() === selected)).map((x) => x.name)],

@@ -99,7 +99,11 @@ export function MatchPage() {
 
   return (
     <>
-      <PageHeader title="Match & Merge" count={total} />
+      <PageHeader
+        title="Match & Merge"
+        count={total}
+        description="Look-alike links, tools, and notes found on this machine. Keep the copy you trust and the other is archived, never deleted."
+      />
       {!total && (
         <EmptyState icon={<GitMerge />} title="Everything is in order" body="" />
       )}

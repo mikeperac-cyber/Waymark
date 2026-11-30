@@ -297,6 +297,7 @@ export function BoardPage() {
     <>
       <PageHeader
         title="Task board"
+        description="Move work by dragging it between columns, or switch to the week to place it on a day."
         actions={
           <div className="flex items-center gap-2">
             <div className="flex overflow-hidden rounded-md border border-border">

@@ -31,6 +31,7 @@ export function ExportImportPanel() {
   return (
     <div className="space-y-4">
       <PageHeader
+        plain
         title="Data management"
         actions={
           <div className="flex gap-2">

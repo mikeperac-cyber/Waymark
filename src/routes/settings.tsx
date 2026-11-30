@@ -209,8 +209,11 @@ export function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
-      <div className="max-w-2xl">
+      <PageHeader
+        title="Settings"
+        description="Appearance, where your workspace lives, reminders, capture shortcuts, and the AI providers you have connected."
+      />
+      <div className="max-w-3xl">
         <section className="mb-8 border-t border-border pt-5">
           <h2 className="mb-4 font-display text-lg font-semibold">Appearance</h2>
           <div className="grid gap-4 sm:grid-cols-2">
