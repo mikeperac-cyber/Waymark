@@ -264,6 +264,12 @@ export interface AISettings {
   streaming: boolean;
   /** Optional per-feature model override (feature id -> model id). */
   perFeatureModel: Record<string, string>;
+  /** Mask links, emails and long numbers before an editor payload is sent. */
+  redact?: boolean;
+  /** How the person writes, in their own words, used to steer rewrites. */
+  voice?: string;
+  /** Recently accepted rewrites, kept locally as short style samples. */
+  voiceSamples?: string[];
 }
 
 /** One completed AI call, kept locally for the spend ledger. */
@@ -298,6 +304,26 @@ export interface AIOutput {
   model: string;
 }
 
+/** Surfaces whose text AI can edit, for the durable edit history. */
+export type AIEditSurface = "note" | "doc" | "task" | "link" | "tool" | "reminder" | "journal";
+export type AIEditField = "body" | "details" | "description" | "message" | "title";
+
+/**
+ * One accepted AI change to a saved item. `before` is the whole field as it was,
+ * so the change can be undone after the toast is long gone. Records are local,
+ * capped, and never leave the workspace file.
+ */
+export interface AIEditRecord {
+  id: ID;
+  at: string;
+  surface: AIEditSurface;
+  itemId: ID;
+  field: AIEditField;
+  label: string;
+  before: string;
+  after: string;
+}
+
 /** A persisted Copilot conversation. */
 export interface AIConversation {
   id: ID;
@@ -315,6 +341,8 @@ export interface WorkspaceData {
   aiOutputs: AIOutput[];
   /** Persisted Copilot conversations. */
   aiConversations: AIConversation[];
+  /** Accepted AI edits, newest first (durable undo). */
+  aiEdits?: AIEditRecord[];
   links: LinkItem[];
   tools: Tool[];
   tasks: Task[];
@@ -362,6 +390,9 @@ export const DEFAULT_AI_SETTINGS: AISettings = {
   concise: true,
   streaming: true,
   perFeatureModel: {},
+  redact: false,
+  voice: "",
+  voiceSamples: [],
 };
 
 export const DEFAULT_SETTINGS: Settings = {

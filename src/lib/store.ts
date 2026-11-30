@@ -24,6 +24,7 @@ import type {
   AIOutput,
   AIUsageEntry,
   AIConversation,
+  AIEditRecord,
 } from "./types";
 import { COLLECTION, DEFAULT_AI_SETTINGS, DEFAULT_SETTINGS, DEFAULT_PREMIUM_SETTINGS } from "./types";
 import { uid, nowIso } from "./id";
@@ -60,6 +61,7 @@ export function emptyWorkspace(): WorkspaceData {
     aiUsage: [],
     aiOutputs: [],
     aiConversations: [],
+    aiEdits: [],
     settings: { ...DEFAULT_SETTINGS },
     dismissedMatches: [],
     onboarded: false,
@@ -174,6 +176,7 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
     aiUsage: Array.isArray(data.aiUsage) ? data.aiUsage.slice(-500) : [],
     aiOutputs: Array.isArray(data.aiOutputs) ? data.aiOutputs.slice(0, 100) : [],
     aiConversations: Array.isArray(data.aiConversations) ? data.aiConversations.slice(-50) : [],
+    aiEdits: Array.isArray(data.aiEdits) ? data.aiEdits.slice(0, 60) : [],
     settings: {
       ...DEFAULT_SETTINGS,
       ...data.settings,
@@ -185,6 +188,9 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
           data.settings?.ai?.perFeatureModel && typeof data.settings.ai.perFeatureModel === "object"
             ? { ...data.settings.ai.perFeatureModel }
             : {},
+        voiceSamples: Array.isArray(data.settings?.ai?.voiceSamples)
+          ? data.settings.ai.voiceSamples.filter((s): s is string => typeof s === "string").slice(-3)
+          : [],
       },
       tagColors: { ...DEFAULT_SETTINGS.tagColors, ...(data.settings?.tagColors ?? {}) },
     },
@@ -350,6 +356,11 @@ interface StoreState {
   removeAIOutput: (id: string) => void;
   saveAIConversation: (conversation: { id?: string; title: string; messages: AIConversation["messages"] }) => string;
   deleteAIConversation: (id: string) => void;
+
+  /** Remember an accepted AI change to a saved item (durable undo). */
+  logAIEdit: (entry: Omit<AIEditRecord, "id" | "at">) => AIEditRecord;
+  /** Put the field back to what it was before the AI change, if untouched since. */
+  revertAIEdit: (id: string) => boolean;
 
   addLink: (input: Partial<LinkItem> & { url: string }) => LinkItem;
   updateLink: (id: string, patch: Partial<LinkItem>) => void;
@@ -544,6 +555,94 @@ export const useStore = create<StoreState>((set, get) => {
 
     removeAIOutput: (id) =>
       commit((d) => ({ ...d, aiOutputs: (d.aiOutputs ?? []).filter((o) => o.id !== id) }), false),
+
+    logAIEdit: (entry) => {
+      const record: AIEditRecord = { ...entry, id: uid(), at: nowIso() };
+      commit((d) => {
+        // One record per field is enough: `before` is the whole field, so it
+        // already describes the state before any AI touched it. Keeping only
+        // the latest stops the history growing with every small rewrite.
+        const rest = (d.aiEdits ?? []).filter(
+          (e) => !(e.surface === record.surface && e.itemId === record.itemId && e.field === record.field),
+        );
+        return { ...d, aiEdits: [record, ...rest].slice(0, 60) };
+      }, false);
+      return record;
+    },
+
+    revertAIEdit: (id) => {
+      const { data } = get();
+      const edit = (data.aiEdits ?? []).find((e) => e.id === id);
+      if (!edit) return false;
+      const current = (() => {
+        switch (edit.surface) {
+          case "note": {
+            const item = data.notes.find((n) => n.id === edit.itemId);
+            return item ? (edit.field === "title" ? item.title : item.body) : null;
+          }
+          case "doc": {
+            const item = data.docs.find((d) => d.id === edit.itemId);
+            return item ? (edit.field === "title" ? item.title : item.body) : null;
+          }
+          case "task": {
+            const item = data.tasks.find((t) => t.id === edit.itemId);
+            return item ? (edit.field === "title" ? item.title : item.details) : null;
+          }
+          case "link": {
+            const item = data.links.find((l) => l.id === edit.itemId);
+            return item ? (edit.field === "title" ? item.title : item.description) : null;
+          }
+          case "tool": {
+            const item = data.tools.find((t) => t.id === edit.itemId);
+            return item ? (edit.field === "title" ? item.name : item.description) : null;
+          }
+          case "reminder": {
+            const item = data.reminders.find((r) => r.id === edit.itemId);
+            return item ? (edit.field === "title" ? item.title : item.message) : null;
+          }
+          case "journal": {
+            const item = data.journalEntries.find((e) => e.id === edit.itemId);
+            return item ? (edit.field === "title" ? item.title : item.body) : null;
+          }
+        }
+      })();
+      // A manual edit after the AI change means the stored `before` would throw
+      // that work away. Refuse instead of silently overwriting it.
+      if (current === null || current !== edit.after) return false;
+
+      switch (edit.surface) {
+        case "note":
+          get().updateNote(edit.itemId, edit.field === "title" ? { title: edit.before } : { body: edit.before });
+          break;
+        case "doc":
+          get().updateDoc(edit.itemId, edit.field === "title" ? { title: edit.before } : { body: edit.before });
+          break;
+        case "task":
+          get().updateTask(edit.itemId, edit.field === "title" ? { title: edit.before } : { details: edit.before });
+          break;
+        case "link":
+          get().updateLink(edit.itemId, edit.field === "title" ? { title: edit.before } : { description: edit.before });
+          break;
+        case "tool":
+          get().updateTool(edit.itemId, edit.field === "title" ? { name: edit.before } : { description: edit.before });
+          break;
+        case "reminder":
+          get().updateReminder(edit.itemId, edit.field === "title" ? { title: edit.before } : { message: edit.before });
+          break;
+        case "journal": {
+          const entry = data.journalEntries.find((e) => e.id === edit.itemId);
+          if (!entry) return false;
+          get().saveJournalEntry(
+            edit.field === "title"
+              ? { date: entry.date, title: edit.before }
+              : { date: entry.date, body: edit.before },
+          );
+          break;
+        }
+      }
+      commit((d) => ({ ...d, aiEdits: (d.aiEdits ?? []).filter((e) => e.id !== id) }), false);
+      return true;
+    },
 
     saveAIConversation: (conversation) => {
       const id = conversation.id ?? uid();

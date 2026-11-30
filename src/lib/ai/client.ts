@@ -16,6 +16,8 @@ export interface ChatOptions {
   maxTokens?: number;
   /** Feature id, used for per-feature model overrides and the spend ledger. */
   feature?: string;
+  /** Explicit model for this call, overriding the feature/default resolution. */
+  model?: string;
   /** Receive text as it streams in. Supplying this enables streaming. */
   onDelta?: (text: string) => void;
 }
@@ -44,6 +46,19 @@ export function aiBlocker(settings: AISettings = aiSettings()): string | null {
 /** The model a feature will actually use: its override, else the default. */
 export function modelForFeature(settings: AISettings, feature?: string): string {
   const override = feature ? settings.perFeatureModel?.[feature] : "";
+  return (override || settings.model).trim();
+}
+
+/**
+ * The model for one editor action tier.
+ *
+ * `write` remains the single fallback so an existing per-feature override keeps
+ * working; `write:fast` and `write:deep` let one action run on a cheap model
+ * and another on the strong one without changing the whole feature.
+ */
+export function tierModel(settings: AISettings, tier: "fast" | "standard" | "deep"): string {
+  const key = `write:${tier}`;
+  const override = settings.perFeatureModel?.[key] || settings.perFeatureModel?.["write"] || "";
   return (override || settings.model).trim();
 }
 
@@ -99,7 +114,7 @@ export async function chat(options: ChatOptions): Promise<ChatResult> {
   }
 
   const feature = options.feature ?? "chat";
-  const model = modelForFeature(settings, feature);
+  const model = options.model?.trim() || modelForFeature(settings, feature);
   const promptChars = options.messages.reduce((sum, m) => sum + m.content.length, 0);
   const requestId = options.onDelta ? newRequestId() : undefined;
   const started = Date.now();
