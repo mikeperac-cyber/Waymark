@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Command } from "cmdk";
 import { AI_PALETTE_VERBS } from "@/lib/ai/features";
+import { getActiveEditor, subscribeActiveEditor, type ActiveEditor } from "@/lib/ai/active-editor";
 import { parseDeepLink } from "@/lib/protocol";
 import * as Dialog from "@radix-ui/react-dialog";
 import { toast } from "sonner";
@@ -517,6 +518,9 @@ function Palette({
 }) {
   const navigate = useNavigate();
   const data = useStore((s) => s.data);
+  const [activeEditor, setActiveEditorState] = useState<ActiveEditor | null>(() => getActiveEditor());
+
+  useEffect(() => subscribeActiveEditor(() => setActiveEditorState(getActiveEditor())), []);
 
   // Harden the overlay: Escape closes it and the workspace behind it must not
   // scroll. Before this, the palette was a bare div with no exit key.
@@ -583,6 +587,28 @@ function Palette({
             </Command.Empty>
 
             <Command.Group heading={<span className="eyebrow px-2.5">Ask AI</span>}>
+              {activeEditor &&
+                ([
+                  ["improve", "Rewrite the selection"],
+                  ["continue", "Continue writing"],
+                  ["title", "Suggest a title"],
+                ] as const).map(([mode, label]) => (
+                  <Command.Item
+                    key={mode}
+                    value={`ai editor ${label} ${activeEditor.label}`}
+                    onSelect={() =>
+                      act(() => {
+                        activeEditor.run(mode);
+                      })
+                    }
+                    className={itemCls}
+                  >
+                    <Zap className="h-4 w-4 text-muted-foreground" /> {label}
+                    <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                      {activeEditor.label}
+                    </span>
+                  </Command.Item>
+                ))}
               {AI_PALETTE_VERBS.map((verb) => (
                 <Command.Item
                   key={verb.id}

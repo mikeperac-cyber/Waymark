@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ListChecks, Plus, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { Task, TaskStatus, Priority, TaskRecurrence } from "@/lib/types";
 import { PRIORITIES, TASK_RECURRENCES, TASK_STATUSES } from "@/lib/types";
 import { uid, nowIso } from "@/lib/id";
 import { Modal, Field, btnPrimary, btnGhost, inputCls, AutoTextarea, Select, TagInput } from "./common";
+import { AIWritingMenu, type WritingAdapter } from "./ai/ai-writing-menu";
 
 export function TaskEditor({
   open,
@@ -21,6 +23,8 @@ export function TaskEditor({
 }) {
   const addTask = useStore((s) => s.addTask);
   const updateTask = useStore((s) => s.updateTask);
+  const addNote = useStore((s) => s.addNote);
+  const detailsRef = useRef<HTMLTextAreaElement | null>(null);
   const allTasks = useStore((s) => s.data.tasks);
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
@@ -124,6 +128,40 @@ export function TaskEditor({
     setSubtasks(subtasks.filter((s) => s.id !== id));
   };
 
+  const detailsAdapter: WritingAdapter = {
+    kind: "note",
+    surface: "task",
+    title: title.trim() || "New task",
+    ...(taskId ? { itemId: taskId } : {}),
+    tags,
+    getText: () => details,
+    getSelection: () => {
+      const el = detailsRef.current;
+      if (!el) return null;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      return end > start ? { start, end } : null;
+    },
+    getEditor: () => detailsRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setDetails((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setDetails(text),
+    append: (text) => setDetails((current) => `${current}${current.trim() ? "\n\n" : ""}${text}`),
+    keepAsNew: (text) => {
+      addNote({ title: `${title.trim() || "Task"} (AI)`, body: text, tags: [...tags, "ai"] });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "details",
+    setTitle,
+    getTitle: () => title,
+    suggestions: [
+      "What is the smallest first step?",
+      "What could block this, and what would I do then?",
+      "How would I split this into two sittings?",
+    ],
+  };
+
   const depOptions = allTasks.filter((t) => t.id !== taskId && !t.archivedAt && !deps.includes(t.id));
 
   return (
@@ -134,7 +172,16 @@ export function TaskEditor({
         </Field>
 
         <Field label="Details">
-          <AutoTextarea value={details} onChange={setDetails} minRows={3} placeholder="Additional details…" />
+          <div className="mb-2 flex justify-end">
+            <AIWritingMenu adapter={detailsAdapter} />
+          </div>
+          <AutoTextarea
+            textareaRef={detailsRef}
+            value={details}
+            onChange={setDetails}
+            minRows={3}
+            placeholder="Additional details… — or let the AI draft them from the title"
+          />
         </Field>
 
         <div className="grid grid-cols-2 gap-3">

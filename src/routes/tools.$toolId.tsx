@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useParams } from "@tanstack/react-router";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   ExternalLink,
@@ -16,6 +17,7 @@ import { TOOL_STATUSES } from "@/lib/types";
 import { openUrl } from "@/lib/platform";
 import { Button, PageHeader, inputCls, ToolStatusBadge, Tag } from "@/components/common";
 import { ToolDialog, TaskDialog, NoteDialog, ReminderDialog } from "@/components/dialogs";
+import { AIWritingMenu, type WritingAdapter } from "@/components/ai/ai-writing-menu";
 
 export function ToolPage() {
   const { toolId = "" } = useParams({ strict: false }) as { toolId?: string };
@@ -29,6 +31,8 @@ export function ToolPage() {
   const updateLink = useStore((s) => s.updateLink);
   const archiveItem = useStore((s) => s.archiveItem);
   const tool = data.tools.find((t) => t.id === toolId);
+  const addNote = useStore((s) => s.addNote);
+  const stepRef = useRef<HTMLInputElement | null>(null);
   const [step, setStep] = useState("");
   const [dialog, setDialog] = useState("");
   const parent = { type: "tool" as const, id: toolId };
@@ -45,6 +49,36 @@ export function ToolPage() {
   const related = (p: { type: string; id: string } | null) =>
     p?.type === "tool" && p.id === toolId;
 
+  const stepAdapter: WritingAdapter = {
+    kind: "doc",
+    surface: "tool",
+    title: tool.name,
+    tags: tool.tags,
+    getText: () => step,
+    getSelection: () => {
+      const el = stepRef.current;
+      if (!el) return null;
+      const start = el.selectionStart ?? 0;
+      const end = el.selectionEnd ?? 0;
+      return end > start ? { start, end } : null;
+    },
+    getEditor: () => stepRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setStep((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setStep(text),
+    append: (text) => setStep((current) => `${current}${current.trim() ? " " : ""}${text}`),
+    keepAsNew: (text) => {
+      addNote({ title: `${tool.name} step (AI)`, body: text, tags: [...tool.tags, "ai"] });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "description",
+    suggestions: [
+      "What is the next concrete step?",
+      "What would make this step easier to start?",
+    ],
+  };
+
   const move = (index: number, delta: number) => {
     const steps = [...tool.steps];
     const target = index + delta;
@@ -59,13 +93,14 @@ export function ToolPage() {
     <>
       <Link
         to="/tools"
-        className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground"
+        className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft size={14} />
         Tools
       </Link>
       <PageHeader
         title={tool.name}
+        description={tool.description || "Everything you know about this tool: its verdict, the steps to adopt it, and the links and notes attached to it."}
         actions={
           <>
             <Button onClick={() => setDialog("edit")}>
@@ -138,9 +173,10 @@ export function ToolPage() {
         <h2 className="font-display text-lg font-semibold">Actionable steps</h2>
         <div className="my-3 flex gap-2">
           <input
+            ref={stepRef}
             aria-label="New step"
             className={inputCls}
-            placeholder="Next step…"
+            placeholder="Next step… — or describe one and let the AI tighten it"
             value={step}
             onChange={(e) => setStep(e.target.value)}
             onKeyDown={(e) => {
@@ -150,6 +186,7 @@ export function ToolPage() {
               }
             }}
           />
+          <AIWritingMenu adapter={stepAdapter} />
           <Button
             disabled={!step.trim()}
             onClick={() => {

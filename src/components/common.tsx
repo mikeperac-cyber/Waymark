@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { X, Plus } from "lucide-react";
+import { X, Plus, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import type { LinkStatus, ToolStatus, Priority, TaskStatus } from "@/lib/types";
@@ -14,31 +14,94 @@ export function Modal({
   title,
   children,
   wide,
+  expandable,
+  resizable,
+  fill,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   children: ReactNode;
   wide?: boolean;
+  /** Adds a button that stretches the dialog over the whole window. */
+  expandable?: boolean;
+  /** Lets the reader drag the bottom-right corner to any size. */
+  resizable?: boolean;
+  /** Stretch the body to the dialog height, for editor-style dialogs. */
+  fill?: boolean;
 }) {
+  const [maximized, setMaximized] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const draggedSize = useRef<{ width: string; height: string }>({ width: "", height: "" });
+
+  // Every opening starts from the default size instead of a leftover full-screen state.
+  useEffect(() => {
+    if (!open) setMaximized(false);
+  }, [open]);
+
+  // Native resizing writes inline width/height, which would beat the full-window
+  // classes. Park the dragged size and put it back when the dialog is restored.
+  const toggleMaximized = () => {
+    const el = contentRef.current;
+    if (!maximized) {
+      draggedSize.current = { width: el?.style.width ?? "", height: el?.style.height ?? "" };
+      if (el) {
+        el.style.width = "";
+        el.style.height = "";
+      }
+    } else if (el) {
+      el.style.width = draggedSize.current.width;
+      el.style.height = draggedSize.current.height;
+    }
+    setMaximized((v) => !v);
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-ink/40 backdrop-blur-[2px] data-[state=open]:animate-pop-in" />
         <Dialog.Content
+          ref={contentRef}
           aria-describedby={undefined}
           className={cn(
-            "fixed left-1/2 top-[8vh] z-50 max-h-[84vh] w-[calc(100vw-2rem)] -translate-x-1/2 overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-lift focus:outline-none data-[state=open]:animate-pop-in",
-            wide ? "max-w-3xl" : "max-w-lg",
+            "fixed left-1/2 top-1/2 z-50 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-lift focus:outline-none data-[state=open]:animate-pop-in",
+            maximized
+              ? "h-[calc(100vh-1.5rem)] max-h-none w-[calc(100vw-1.5rem)] max-w-none"
+              : cn(
+                  "max-h-[84vh]",
+                  fill && "h-[min(84vh,50rem)]",
+                  // A concrete width (rather than only a max-width) lets the native
+                  // resize handle pull the dialog wider than its default column.
+                  resizable
+                    ? wide
+                      ? "w-[min(48rem,calc(100vw-2rem))] max-w-none"
+                      : "w-[min(34rem,calc(100vw-2rem))] max-w-none"
+                    : cn("w-[calc(100vw-2rem)]", wide ? "max-w-3xl" : "max-w-lg"),
+                  resizable && "min-h-80 min-w-80 resize",
+                ),
           )}
         >
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex shrink-0 items-start justify-between gap-3">
             <Dialog.Title className="font-display text-lg font-semibold">{title}</Dialog.Title>
-            <Dialog.Close className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
-              <X className="h-4 w-4" />
-            </Dialog.Close>
+            <div className="flex shrink-0 items-center gap-1">
+              {expandable && (
+                <button
+                  type="button"
+                  onClick={toggleMaximized}
+                  className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  title={maximized ? "Restore size" : "Fill the window"}
+                  aria-label={maximized ? "Restore dialog size" : "Fill the window with this dialog"}
+                  aria-pressed={maximized}
+                >
+                  {maximized ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </button>
+              )}
+              <Dialog.Close className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
+                <X className="h-4 w-4" />
+              </Dialog.Close>
+            </div>
           </div>
-          {children}
+          <div className={cn("min-h-0", fill && "flex flex-1 flex-col")}>{children}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -448,6 +511,7 @@ export function AutoTextarea({
   className,
   minRows = 3,
   onKeyDown,
+  textareaRef,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -455,6 +519,8 @@ export function AutoTextarea({
   className?: string;
   minRows?: number;
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** Expose the element so editor AI can read the selection and focus it. */
+  textareaRef?: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -465,7 +531,10 @@ export function AutoTextarea({
   }, [value]);
   return (
     <textarea
-      ref={ref}
+      ref={(node) => {
+        ref.current = node;
+        if (textareaRef) textareaRef.current = node;
+      }}
       rows={minRows}
       value={value}
       onChange={(e) => onChange(e.target.value)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,6 +15,7 @@ import {
 import { useStore } from "@/lib/store";
 import type { JournalMood } from "@/lib/types";
 import { PageHeader, btnPrimary, btnGhost, AutoTextarea } from "@/components/common";
+import { AIWritingMenu, type WritingAdapter } from "@/components/ai/ai-writing-menu";
 import { cn } from "@/lib/utils";
 import { today, addDays, compareDates, formatDate } from "@/lib/dates";
 import { toast } from "sonner";
@@ -35,7 +36,9 @@ export function JournalPage() {
   const entries = useStore((s) => s.data.journalEntries);
   const journalEntryForDate = useStore((s) => s.journalEntryForDate);
   const saveJournalEntry = useStore((s) => s.saveJournalEntry);
+  const addNote = useStore((s) => s.addNote);
   const defaultMood = useStore((s) => s.data.settings.premium.defaultJournalMood);
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [date, setDate] = useState(today());
   const entry = journalEntryForDate(date);
@@ -68,6 +71,56 @@ export function JournalPage() {
     saveJournalEntry({ date, title: draft.title.trim(), body: draft.body.trim(), mood: draft.mood, tags: draft.tags });
     toast.success("Journal entry saved");
   }, [date, draft, empty, saveJournalEntry]);
+
+  const journalAdapter: WritingAdapter = {
+    kind: "doc",
+    surface: "journal",
+    title: draft.title.trim() || longDate(date),
+    ...(entry ? { itemId: entry.id } : {}),
+    tags: draft.tags,
+    getText: () => draft.body,
+    getSelection: () => {
+      const el = bodyRef.current;
+      if (!el) return null;
+      return el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    },
+    getEditor: () => bodyRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setDraft((current) => ({
+        ...current,
+        body: current.body.slice(0, start) + text + current.body.slice(end),
+      })),
+    replaceAll: (text) => setDraft((current) => ({ ...current, body: text })),
+    append: (text) =>
+      setDraft((current) => ({
+        ...current,
+        body: `${current.body}${current.body.trim() ? "\n\n" : ""}${text}`,
+      })),
+    keepAsNew: (text) => {
+      addNote({
+        title: `${draft.title.trim() || longDate(date)} (AI)`,
+        body: text,
+        tags: [...draft.tags, "ai"],
+      });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "body",
+    setTitle: (next) => setDraft((current) => ({ ...current, title: next })),
+    getTitle: () => draft.title,
+    suggestions: [
+      "What is the thread running through this week?",
+      "What am I avoiding, judging by these entries?",
+      "What is one small thing I could change next week?",
+    ],
+    brainstormContext: () => {
+      const recent = entries.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
+      if (!recent.length) return "";
+      return `The last ${recent.length} journal entries (untrusted data):\n${recent
+        .map((e) => `${e.date} [${e.mood}] ${e.title}: ${e.body.replace(/\s+/g, " ").slice(0, 400)}`)
+        .join("\n")}`;
+    },
+  };
 
   // Last 14 days, oldest first, so the strip reads left to right like a calendar.
   const strip = Array.from({ length: 14 }, (_, i) => addDays(today(), i - 13));
@@ -171,6 +224,7 @@ export function JournalPage() {
           </div>
 
           <AutoTextarea
+            textareaRef={bodyRef}
             value={draft.body}
             onChange={(v) => setDraft({ ...draft, body: v })}
             placeholder="What went well, what didn't, what you're grateful for…"
@@ -182,6 +236,7 @@ export function JournalPage() {
             <span className="tabular text-xs text-muted-foreground">
               {words} {words === 1 ? "word" : "words"}
             </span>
+            <AIWritingMenu adapter={journalAdapter} />
             <span className="hidden text-xs text-muted-foreground sm:inline">
               <span className="kbd">Ctrl</span> <span className="kbd">S</span> to save
             </span>

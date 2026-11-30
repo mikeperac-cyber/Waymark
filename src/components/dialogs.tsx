@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import type { LinkItem, Tool, Task, Note, Reminder, Doc, ParentRef, Table } from "@/lib/types";
 import { LINK_STATUSES, TOOL_STATUSES, PRIORITIES, REPEATS, TASK_STATUSES } from "@/lib/types";
 import { coerceUrl, guessTitle } from "@/lib/url";
@@ -8,7 +9,10 @@ import { bridge, type PickedFile } from "@/lib/platform";
 import { emptyTable } from "@/lib/tables";
 import { cn } from "@/lib/utils";
 import { TableEditor } from "./table-editor";
-import { Modal, Field, TagInput, Select, btnPrimary, btnGhost, inputCls } from "./common";
+import { AIWritingMenu, type WritingAdapter } from "./ai/ai-writing-menu";
+import { AITableMenu } from "./ai/ai-table-menu";
+import { mergeTableProposal } from "@/lib/ai/table-merge";
+import { Modal, Field, TagInput, Select, btnPrimary, btnGhost, inputCls, labelCls } from "./common";
 
 /* ---------- Parent picker ---------- */
 
@@ -83,6 +87,8 @@ export function LinkDialog({
 }) {
   const addLink = useStore((s) => s.addLink);
   const updateLink = useStore((s) => s.updateLink);
+  const addNote = useStore((s) => s.addNote);
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -118,6 +124,38 @@ export function LinkDialog({
     onOpenChange(false);
   };
 
+  const writingAdapter: WritingAdapter = {
+    kind: "doc",
+    surface: "link",
+    title: title.trim() || "Saved link",
+    ...(link ? { itemId: link.id } : {}),
+    tags,
+    getText: () => description,
+    getSelection: () => {
+      const el = descriptionRef.current;
+      if (!el) return null;
+      return el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    },
+    getEditor: () => descriptionRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setDescription((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setDescription(text),
+    append: (text) => setDescription((current) => `${current}${current.trim() ? "\n\n" : ""}${text}`),
+    keepAsNew: (text) => {
+      addNote({ title: `${title.trim() || "Link note"} (AI)`, body: text, tags: [...tags, "ai"] });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "description",
+    setTitle,
+    getTitle: () => title,
+    suggestions: [
+      "What is this link actually worth keeping for?",
+      "Write a one-line summary I could paste to a colleague.",
+      "What should I do with this?",
+    ],
+  };
+
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={link ? "Edit link" : "Save a link"}>
       <div className="space-y-3">
@@ -141,7 +179,11 @@ export function LinkDialog({
           />
         </Field>
         <Field label="Notes about this link">
+          <div className="mb-2 flex justify-end">
+            <AIWritingMenu adapter={writingAdapter} />
+          </div>
           <textarea
+            ref={descriptionRef}
             className={inputCls}
             rows={2}
             value={description}
@@ -186,6 +228,8 @@ export function ToolDialog({
 }) {
   const addTool = useStore((s) => s.addTool);
   const updateTool = useStore((s) => s.updateTool);
+  const addNote = useStore((s) => s.addNote);
+  const descriptionRef = useRef<HTMLTextAreaElement | null>(null);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [description, setDescription] = useState("");
@@ -226,6 +270,38 @@ export function ToolDialog({
     onOpenChange(false);
   };
 
+  const writingAdapter: WritingAdapter = {
+    kind: "doc",
+    surface: "tool",
+    title: name.trim() || "New tool",
+    ...(tool ? { itemId: tool.id } : {}),
+    tags,
+    getText: () => description,
+    getSelection: () => {
+      const el = descriptionRef.current;
+      if (!el) return null;
+      return el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    },
+    getEditor: () => descriptionRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setDescription((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setDescription(text),
+    append: (text) => setDescription((current) => `${current}${current.trim() ? "\n\n" : ""}${text}`),
+    keepAsNew: (text) => {
+      addNote({ title: `${name.trim() || "Tool"} (AI)`, body: text, tags: [...tags, "ai"] });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "description",
+    setTitle: setName,
+    getTitle: () => name,
+    suggestions: [
+      "What problem does this tool solve for me?",
+      "What should I check before adopting it?",
+      "Is this worth the cost?",
+    ],
+  };
+
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={tool ? "Edit tool" : "Add a tool"}>
       <div className="space-y-3">
@@ -248,7 +324,11 @@ export function ToolDialog({
           />
         </Field>
         <Field label="What is it for?">
+          <div className="mb-2 flex justify-end">
+            <AIWritingMenu adapter={writingAdapter} />
+          </div>
           <textarea
+            ref={descriptionRef}
             className={inputCls}
             rows={2}
             value={description}
@@ -313,6 +393,8 @@ export function TaskDialog({
 }) {
   const addTask = useStore((s) => s.addTask);
   const updateTask = useStore((s) => s.updateTask);
+  const addNote = useStore((s) => s.addNote);
+  const detailsRef = useRef<HTMLTextAreaElement | null>(null);
   const [title, setTitle] = useState("");
   const [details, setDetails] = useState("");
   const [priority, setPriority] = useState<Task["priority"]>("medium");
@@ -350,6 +432,39 @@ export function TaskDialog({
     onOpenChange(false);
   };
 
+  const writingAdapter: WritingAdapter = {
+    kind: "note",
+    surface: "task",
+    title: title.trim() || "New task",
+    ...(task ? { itemId: task.id } : {}),
+    tags: task?.tags ?? [],
+    ...(parent ? { parent } : {}),
+    getText: () => details,
+    getSelection: () => {
+      const el = detailsRef.current;
+      if (!el) return null;
+      return el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    },
+    getEditor: () => detailsRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setDetails((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setDetails(text),
+    append: (text) => setDetails((current) => `${current}${current.trim() ? "\n\n" : ""}${text}`),
+    keepAsNew: (text) => {
+      addNote({ title: `${title.trim() || "Task"} (AI)`, body: text, tags: [...(task?.tags ?? []), "ai"] });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "details",
+    setTitle,
+    getTitle: () => title,
+    suggestions: [
+      "What is the smallest first step?",
+      "What could block this, and what would I do then?",
+      "How would I split this into two sittings?",
+    ],
+  };
+
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={task ? "Edit task" : "New task"}>
       <div className="space-y-3">
@@ -364,11 +479,16 @@ export function TaskDialog({
           {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
         </Field>
         <Field label="Details">
+          <div className="mb-2 flex justify-end">
+            <AIWritingMenu adapter={writingAdapter} />
+          </div>
           <textarea
+            ref={detailsRef}
             className={inputCls}
-            rows={2}
+            rows={4}
             value={details}
             onChange={(e) => setDetails(e.target.value)}
+            placeholder="Steps, links, what done looks like — or let the AI draft them"
           />
         </Field>
         <div className="grid grid-cols-3 gap-3">
@@ -424,6 +544,8 @@ export function ReminderDialog({
 }) {
   const addReminder = useStore((s) => s.addReminder);
   const updateReminder = useStore((s) => s.updateReminder);
+  const addNote = useStore((s) => s.addNote);
+  const messageRef = useRef<HTMLTextAreaElement | null>(null);
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
   const [when, setWhen] = useState("");
@@ -466,6 +588,37 @@ export function ReminderDialog({
     onOpenChange(false);
   };
 
+  const writingAdapter: WritingAdapter = {
+    kind: "note",
+    surface: "reminder",
+    title: title.trim() || "New reminder",
+    ...(reminder ? { itemId: reminder.id } : {}),
+    ...(parent ? { parent } : {}),
+    getText: () => message,
+    getSelection: () => {
+      const el = messageRef.current;
+      if (!el) return null;
+      return el.selectionEnd > el.selectionStart ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    },
+    getEditor: () => messageRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setMessage((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setMessage(text),
+    append: (text) => setMessage((current) => `${current}${current.trim() ? "\n\n" : ""}${text}`),
+    keepAsNew: (text) => {
+      addNote({ title: `${title.trim() || "Reminder"} (AI)`, body: text, tags: ["ai"] });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "message",
+    setTitle,
+    getTitle: () => title,
+    suggestions: [
+      "What should this reminder actually say?",
+      "Make this impossible to ignore.",
+    ],
+  };
+
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={reminder ? "Edit reminder" : "New reminder"}>
       <div className="space-y-3">
@@ -480,7 +633,11 @@ export function ReminderDialog({
           {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
         </Field>
         <Field label="Message">
+          <div className="mb-2 flex justify-end">
+            <AIWritingMenu adapter={writingAdapter} />
+          </div>
           <textarea
+            ref={messageRef}
             className={inputCls}
             rows={2}
             value={message}
@@ -520,6 +677,26 @@ export function ReminderDialog({
 
 /* ---------- Note dialog ---------- */
 
+const NOTE_PREFS_KEY = "waymark.note.prefs";
+const NOTE_TEXT_MIN = 12;
+const NOTE_TEXT_MAX = 22;
+
+type NotePrefs = { size: number; mono: boolean };
+
+/** Writing preferences live per machine, not in the workspace data. */
+function readNotePrefs(): NotePrefs {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NOTE_PREFS_KEY) ?? "{}") as Partial<NotePrefs>;
+    return {
+      size:
+        typeof raw.size === "number" && raw.size >= NOTE_TEXT_MIN && raw.size <= NOTE_TEXT_MAX ? raw.size : 15,
+      mono: Boolean(raw.mono),
+    };
+  } catch {
+    return { size: 15, mono: false };
+  }
+}
+
 export function NoteDialog({
   open,
   onOpenChange,
@@ -538,6 +715,9 @@ export function NoteDialog({
   const [tags, setTags] = useState<string[]>([]);
   const [parent, setParent] = useState<ParentRef | null>(null);
   const [error, setError] = useState("");
+  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const [prefs, setPrefs] = useState<NotePrefs>(() => readNotePrefs());
 
   useEffect(() => {
     if (!open) return;
@@ -547,6 +727,12 @@ export function NoteDialog({
     setParent(note?.parent ?? defaultParent ?? null);
     setError("");
   }, [open, note, defaultParent]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(NOTE_PREFS_KEY, JSON.stringify(prefs));
+    } catch {}
+  }, [prefs]);
 
   const save = () => {
     if (!title.trim() && !body.trim()) {
@@ -559,40 +745,150 @@ export function NoteDialog({
     onOpenChange(false);
   };
 
+  const writingAdapter: WritingAdapter = {
+    kind: "note",
+    surface: "note",
+    title: title.trim() || "Untitled note",
+    ...(note ? { itemId: note.id } : {}),
+    tags,
+    ...(parent ? { parent } : {}),
+    getText: () => body,
+    getSelection: () => {
+      const el = bodyRef.current;
+      if (!el) return null;
+      return el.selectionEnd > el.selectionStart
+        ? { start: el.selectionStart, end: el.selectionEnd }
+        : null;
+    },
+    getEditor: () => bodyRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setBody((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setBody(text),
+    append: (text) => setBody((current) => `${current}${current.trim() ? "\n\n" : ""}${text}`),
+    keepAsNew: (text) => {
+      addNote({ title: `${title.trim() || "Untitled note"} (AI)`, body: text, tags: [...tags, "ai"] });
+      toast.success("Saved as a new note");
+    },
+    keepAsNewLabel: "Keep as a new note",
+    field: "body",
+    setTitle,
+    getTitle: () => title,
+    suggestions: [
+      "What is the strongest idea in here?",
+      "What am I leaving unsaid?",
+      "Give me three ways to open this.",
+    ],
+  };
+
+  const words = body.trim() ? body.trim().split(/\s+/).length : 0;
+  const saveOnKey = (e: React.KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      save();
+    }
+  };
+
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title={note ? "Edit note" : "New note"} wide>
-      <div className="space-y-3">
-        <Field label="Title">
-          <input
-            className={inputCls}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            autoFocus
-          />
-          {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
-        </Field>
-        <Field label="Note">
+    <Modal
+      open={open}
+      onOpenChange={onOpenChange}
+      title={note ? "Edit note" : "New note"}
+      wide
+      expandable
+      resizable
+      fill
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <input
+          className="w-full shrink-0 border-0 bg-transparent px-0 font-display text-xl font-semibold text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={saveOnKey}
+          placeholder="Untitled note"
+          aria-label="Note title"
+          autoFocus
+        />
+        {error && <p className="shrink-0 text-xs text-destructive">{error}</p>}
+
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background">
+          <div className="flex shrink-0 items-center gap-1 border-b border-border bg-muted/30 px-2 py-1">
+            <span className="mr-1 hidden text-[11px] font-medium text-muted-foreground sm:inline">Text size</span>
+            <button
+              type="button"
+              className="flex h-6 w-6 items-center justify-center rounded text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              onClick={() => setPrefs((p) => ({ ...p, size: Math.max(NOTE_TEXT_MIN, p.size - 1) }))}
+              disabled={prefs.size <= NOTE_TEXT_MIN}
+              title="Smaller text"
+              aria-label="Smaller text"
+            >
+              A−
+            </button>
+            <span className="tabular w-5 text-center font-mono text-[11px] text-muted-foreground">{prefs.size}</span>
+            <button
+              type="button"
+              className="flex h-6 w-6 items-center justify-center rounded text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"
+              onClick={() => setPrefs((p) => ({ ...p, size: Math.min(NOTE_TEXT_MAX, p.size + 1) }))}
+              disabled={prefs.size >= NOTE_TEXT_MAX}
+              title="Larger text"
+              aria-label="Larger text"
+            >
+              A+
+            </button>
+            <span className="mx-1 h-4 w-px bg-border" />
+            <button
+              type="button"
+              onClick={() => setPrefs((p) => ({ ...p, mono: !p.mono }))}
+              aria-pressed={prefs.mono}
+              title="Toggle a monospace writing font"
+              className={cn(
+                "rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors",
+                prefs.mono
+                  ? "bg-accent text-accent-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              Mono
+            </button>
+            <span className="mx-1 h-4 w-px bg-border" />
+            <AIWritingMenu adapter={writingAdapter} />
+            <span className="ml-auto truncate text-[11px] text-muted-foreground">
+              {words} {words === 1 ? "word" : "words"} · {body.length} {body.length === 1 ? "character" : "characters"}
+            </span>
+          </div>
           <textarea
-            className={inputCls}
-            rows={10}
+            ref={bodyRef}
+            className="min-h-0 w-full flex-1 resize-none bg-transparent px-4 py-3 text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
+            style={{
+              fontSize: `${prefs.size}px`,
+              lineHeight: 1.7,
+              fontFamily: prefs.mono
+                ? "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+                : "inherit",
+            }}
             value={body}
             onChange={(e) => setBody(e.target.value)}
+            onKeyDown={saveOnKey}
             placeholder="Write freely — plain text, one thought per line works well."
+            aria-label="Note body"
           />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
+        </div>
+
+        <div className="grid shrink-0 grid-cols-2 gap-3">
           <Field label="Tags">
             <TagInput tags={tags} onChange={setTags} />
           </Field>
           <ParentPicker value={parent} onChange={setParent} />
         </div>
-        <div className="flex justify-end gap-2 pt-1">
-          <button className={btnGhost} onClick={() => onOpenChange(false)}>
-            Close
-          </button>
-          <button className={btnPrimary} onClick={save}>
-            {note ? "Save changes" : "Add note"}
-          </button>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-muted-foreground">Ctrl+Enter saves · Esc closes</span>
+          <div className="flex items-center gap-2">
+            <button className={btnGhost} onClick={() => onOpenChange(false)}>
+              Close
+            </button>
+            <button className={btnPrimary} onClick={save}>
+              {note ? "Save changes" : "Add note"}
+            </button>
+          </div>
         </div>
       </div>
     </Modal>
@@ -633,6 +929,8 @@ export function DocDialog({
   const [fileError, setFileError] = useState("");
   const [kind, setKind] = useState<"doc" | "table">(defaultKind);
   const [table, setTable] = useState<Table>(() => emptyTable("", 4, 3));
+  const [activeCell, setActiveCell] = useState<{ r: number; c: number } | null>(null);
+  const docBodyRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -646,6 +944,7 @@ export function DocDialog({
     setAttachment(null);
     setClearAttachments(false);
     setPickingFile(false);
+    setActiveCell(null);
     setError("");
     setFileError("");
   }, [open, doc, defaultParent, defaultKind]);
@@ -705,15 +1004,66 @@ export function DocDialog({
     onOpenChange(false);
   };
 
+  const docWritingAdapter: WritingAdapter = {
+    kind: "doc",
+    surface: "doc",
+    title: title.trim() || "Untitled document",
+    ...(doc ? { itemId: doc.id } : {}),
+    tags,
+    ...(parent ? { parent } : {}),
+    getText: () => body,
+    getSelection: () => {
+      const el = docBodyRef.current;
+      if (!el) return null;
+      return el.selectionEnd > el.selectionStart
+        ? { start: el.selectionStart, end: el.selectionEnd }
+        : null;
+    },
+    getEditor: () => docBodyRef.current,
+    replaceRange: ({ start, end }, text) =>
+      setBody((current) => current.slice(0, start) + text + current.slice(end)),
+    replaceAll: (text) => setBody(text),
+    append: (text) => setBody((current) => `${current}${current.trim() ? "\n\n" : ""}${text}`),
+    keepAsNew: (text) => {
+      addDoc({
+        title: `${title.trim() || "Untitled document"} (AI)`,
+        body: text,
+        tags: [...tags, "ai"],
+        parent,
+        attachments: [],
+        sheets: [],
+        tables: [],
+      });
+      toast.success("Saved as a new document");
+    },
+    keepAsNewLabel: "Keep as a new document",
+    field: "body",
+    setTitle,
+    getTitle: () => title,
+    suggestions: [
+      "What is this document arguing?",
+      "What would make this clearer in one pass?",
+      "What is missing for a reader who knows nothing?",
+    ],
+    createTable: (proposal) => {
+      setTitle((current) => current.trim() || proposal.name);
+      setTable(mergeTableProposal(emptyTable(proposal.name, proposal.headers.length, 0), proposal, "replace"));
+      setKind("table");
+    },
+  };
+
   return (
     <Modal
       open={open}
       onOpenChange={onOpenChange}
       title={doc ? (kind === "table" ? "Edit table" : "Edit document") : kind === "table" ? "New table" : "New document"}
       wide
+      expandable
+      resizable
+      fill={kind === "table"}
     >
-      <div className="space-y-3">
-        <div className="inline-flex rounded-lg border border-border p-0.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <div className="inline-flex shrink-0 self-start rounded-lg border border-border p-0.5">
           {(["doc", "table"] as const).map((k) => (
             <button
               key={k}
@@ -728,24 +1078,39 @@ export function DocDialog({
             </button>
           ))}
         </div>
-        <Field label="Title">
-          <input
-            className={inputCls}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            autoFocus
-            placeholder={kind === "table" ? "e.g. Q3 Budget" : "Untitled document"}
-          />
-          {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
-        </Field>
-        {kind === "table" ? (
-          <Field label="Grid">
-            <TableEditor value={table} onChange={setTable} />
+        <div className="shrink-0">
+          <Field label="Title">
+            <input
+              className={inputCls}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              autoFocus
+              placeholder={kind === "table" ? "e.g. Q3 Budget" : "Untitled document"}
+            />
+            {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
           </Field>
+        </div>
+        {kind === "table" ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-1 flex shrink-0 items-center justify-between gap-2">
+              <span className={cn(labelCls, "shrink-0")}>Grid</span>
+              <AITableMenu
+                table={table}
+                onChange={setTable}
+                title={title}
+                activeCell={activeCell}
+              />
+            </div>
+            <TableEditor value={table} onChange={setTable} onSelectCell={setActiveCell} fill />
+          </div>
         ) : (
           <>
             <Field label="Body">
+              <div className="mb-2 flex justify-end">
+                <AIWritingMenu adapter={docWritingAdapter} />
+              </div>
               <textarea
+                ref={docBodyRef}
                 className={inputCls}
                 rows={8}
                 value={body}
@@ -808,13 +1173,13 @@ export function DocDialog({
             </Field>
           </>
         )}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid shrink-0 grid-cols-2 gap-3">
           <Field label="Tags">
             <TagInput tags={tags} onChange={setTags} />
           </Field>
           <ParentPicker value={parent} onChange={setParent} />
         </div>
-        <div className="flex justify-end gap-2 pt-1">
+        <div className="flex shrink-0 justify-end gap-2 pt-1">
           <button type="button" className={btnGhost} onClick={() => onOpenChange(false)}>
             Close
           </button>

@@ -42,6 +42,7 @@ import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/
 import { PageHeader, Button, Modal, inputCls, Field, Select, btnSecondary } from "@/components/common";
 import { getWorkspaceHealth } from "@/lib/health";
 import { decryptBackup, encryptBackup, isEncryptedBackup } from "@/lib/crypto";
+import { cn } from "@/lib/utils";
 
 export function SettingsPage() {
   const data = useStore((s) => s.data);
@@ -721,6 +722,91 @@ export function SettingsPage() {
                 <option value="detailed">Detailed</option>
               </select>
             </Field>
+          </div>
+
+          <div className="mt-6 border-t border-border pt-4">
+            <h3 className="font-display text-sm font-semibold">Editor actions</h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Inside notes, documents, journal entries, tasks and every other text field. Choose a
+              model per tier; leave a field empty to use the main model.
+            </p>
+            <div className="mt-3 grid gap-4 sm:grid-cols-3">
+              <Field label="Fast (spellcheck, titles)">
+                <input
+                  className={inputCls}
+                  value={ai.perFeatureModel?.["write:fast"] ?? ""}
+                  placeholder={ai.model || "main model"}
+                  onChange={(e) =>
+                    updateAi({
+                      perFeatureModel: { ...(ai.perFeatureModel ?? {}), "write:fast": e.target.value },
+                    })
+                  }
+                />
+              </Field>
+              <Field label="Standard (rewrites, tables)">
+                <input
+                  className={inputCls}
+                  value={ai.perFeatureModel?.["write:standard"] ?? ""}
+                  placeholder={ai.model || "main model"}
+                  onChange={(e) =>
+                    updateAi({
+                      perFeatureModel: { ...(ai.perFeatureModel ?? {}), "write:standard": e.target.value },
+                    })
+                  }
+                />
+              </Field>
+              <Field label="Deep (expand, brainstorm)">
+                <input
+                  className={inputCls}
+                  value={ai.perFeatureModel?.["write:deep"] ?? ""}
+                  placeholder={ai.model || "main model"}
+                  onChange={(e) =>
+                    updateAi({
+                      perFeatureModel: { ...(ai.perFeatureModel ?? {}), "write:deep": e.target.value },
+                    })
+                  }
+                />
+              </Field>
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <Field label="How you write (optional)">
+                <textarea
+                  className={cn(inputCls, "min-h-20")}
+                  value={ai.voice ?? ""}
+                  onChange={(e) => updateAi({ voice: e.target.value })}
+                  placeholder="e.g. short sentences, no jargon, dry humour, British spelling…"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Sent with editor actions so rewrites sound like you. Stays in this workspace.
+                  {ai.voiceSamples?.length
+                    ? ` ${ai.voiceSamples.length} recent accepted edit${ai.voiceSamples.length === 1 ? "" : "s"} kept as style samples.`
+                    : " Accepted rewrites are added automatically as short samples."}
+                </p>
+                {(ai.voiceSamples?.length ?? 0) > 0 && (
+                  <button
+                    type="button"
+                    className="mt-1 text-[11px] text-muted-foreground underline hover:text-foreground"
+                    onClick={() => updateAi({ voiceSamples: [] })}
+                  >
+                    Forget the style samples
+                  </button>
+                )}
+              </Field>
+              <label className="flex items-start gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  checked={Boolean(ai.redact)}
+                  onChange={(e) => updateAi({ redact: e.target.checked })}
+                />
+                <span>
+                  Redact before sending
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    Masks links, email addresses and long numbers in editor payloads. The exact text
+                    that will be sent is always visible from the AI menu.
+                  </span>
+                </span>
+              </label>
+            </div>
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
