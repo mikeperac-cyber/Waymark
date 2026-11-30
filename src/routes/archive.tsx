@@ -4,7 +4,9 @@ import { Archive, RotateCcw, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { ItemType } from "@/lib/types";
 import { COLLECTION, ITEM_LABEL } from "@/lib/types";
-import { PageHeader, Button, EmptyState, ConfirmDialog, inputCls, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, ConfirmDialog, inputCls, useDebounced } from "@/components/common";
+import { AIBatchDialog } from "@/components/ai/ai-batch";
+import type { BatchItem } from "@/lib/ai/batch";
 
 export function ArchivePage() {
   const data = useStore((s) => s.data);
@@ -16,6 +18,7 @@ export function ArchivePage() {
   const [deleting, setDeleting] = useState<{ type: ItemType; id: string; title: string } | null>(
     null,
   );
+  const [batchOpen, setBatchOpen] = useState(false);
 
   const items = useMemo(() => {
     const q = debouncedQuery.toLowerCase();
@@ -37,17 +40,40 @@ export function ArchivePage() {
       .sort((a, b) => b.archivedAt.localeCompare(a.archivedAt));
   }, [data, filter, debouncedQuery]);
 
+  const batchItems: BatchItem[] = items.map((x) => {
+    const raw = (data[COLLECTION[x.type]] as { id: string }[]).find((entry) => entry.id === x.id) as
+      | { body?: string; details?: string; description?: string; message?: string; preview?: string }
+      | undefined;
+    return {
+      type: x.type,
+      title: x.title,
+      text: raw?.body || raw?.details || raw?.description || raw?.message || raw?.preview || "",
+    };
+  });
+
   return (
     <>
-      <PageHeader title="Archive" count={items.length} />
-      <div className="mb-5 flex gap-2">
+      <PageHeader
+        title="Archive"
+        count={items.length}
+        description="Everything you have put away, newest first. Restore it to its collection or delete it for good."
+      />
+      <Toolbar>
         <input
           aria-label="Search archive"
-          className={`${inputCls} max-w-sm`}
+          className={cn(inputCls, "max-w-xs")}
           placeholder="Search archive…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <Button
+          variant="secondary"
+          onClick={() => setBatchOpen(true)}
+          disabled={!items.length}
+          title="Review what is worth keeping, without deleting anything"
+        >
+          AI: worth keeping?
+        </Button>
         <select
           aria-label="Archive type"
           className={cn(inputCls, "w-auto")}
@@ -80,6 +106,14 @@ export function ArchivePage() {
           </Button>
         </div>
       ))}
+      <AIBatchDialog
+        open={batchOpen}
+        onOpenChange={setBatchOpen}
+        title="Archive review"
+        modes={["keep", "summarize"]}
+        defaultMode="keep"
+        items={batchItems}
+      />
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(o) => !o && setDeleting(null)}

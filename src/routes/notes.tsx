@@ -2,10 +2,13 @@ import { useMemo, useState } from "react";
 import { StickyNote, Plus, Pin, Archive } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Note } from "@/lib/types";
-import { PageHeader, Button, EmptyState, inputCls, Tag, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced } from "@/components/common";
 import { NoteDialog } from "@/components/dialogs";
+import { AIBatchDialog } from "@/components/ai/ai-batch";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
 import { RelatedItems } from "@/components/related-items";
+import { relativeTime } from "@/lib/dates";
+import { cn } from "@/lib/utils";
 
 export function NotesPage() {
   const data = useStore((s) => s.data);
@@ -17,6 +20,7 @@ export function NotesPage() {
   const [editing, setEditing] = useState<Note | null>(null);
   const [showGraph, setShowGraph] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [batchOpen, setBatchOpen] = useState(false);
 
   const notes = useMemo(() => {
     const q = debouncedQuery.toLowerCase();
@@ -49,19 +53,29 @@ export function NotesPage() {
           </Button>
         }
       />
-      <input
-        aria-label="Search notes"
-        className={`${inputCls} mb-5 max-w-sm`}
-        placeholder="Search notes…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <button className="rounded-md border border-border px-2 py-1 text-xs hover:bg-muted" onClick={() => setShowGraph((v) => !v)}>
+      <Toolbar>
+        <input
+          aria-label="Search notes"
+          className={cn(inputCls, "max-w-xs")}
+          placeholder="Search notes…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <Button variant="secondary" onClick={() => setShowGraph((v) => !v)} aria-pressed={showGraph}>
           {showGraph ? "Hide graph" : "Show graph"}
-        </button>
-        <SelectAll ids={notes.map((n) => n.id)} selected={selected} onChange={setSelected} />
-      </div>
+        </Button>
+        <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => setBatchOpen(true)}
+            disabled={selected.size < 2}
+            title={selected.size < 2 ? "Select two or more notes first" : "Combine or summarize the selected notes"}
+          >
+            AI: selected notes
+          </Button>
+          <SelectAll ids={notes.map((n) => n.id)} selected={selected} onChange={setSelected} />
+        </div>
+      </Toolbar>
       <BulkEditBar type="note" ids={[...selected]} onClear={() => setSelected(new Set())} />
       {showGraph && notes.length > 0 && (
         <div className="mb-4 overflow-auto rounded-xl border border-border bg-card p-2">
@@ -160,10 +174,25 @@ export function NotesPage() {
                 </div>
               );
             })()}
+            <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-[11px] text-muted-foreground">
+              <span>{n.tags.length ? `${n.tags.length} tag${n.tags.length === 1 ? "" : "s"}` : "No tags"}</span>
+              <span className="tabular">Updated {relativeTime(n.updatedAt)}</span>
+            </div>
           </article>
         ))}
       </div>
       <NoteDialog open={open} onOpenChange={setOpen} note={editing} />
+      <AIBatchDialog
+        open={batchOpen}
+        onOpenChange={setBatchOpen}
+        title={`${selected.size} selected notes`}
+        modes={["combine", "summarize"]}
+        defaultMode="combine"
+        items={notes
+          .filter((n) => selected.has(n.id))
+          .map((n) => ({ type: "note" as const, title: n.title, text: n.body }))}
+        onSaved={() => setSelected(new Set())}
+      />
     </>
   );
 }

@@ -1,19 +1,27 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Columns3, CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { Columns3, CalendarDays, ChevronLeft, ChevronRight, Plus, Sparkles } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { TASK_STATUSES, priorityRank } from "@/lib/types";
 import { today, addDays, formatDate, startOfWeek } from "@/lib/dates";
 import { PageHeader, Button, PriorityBadge, inputCls, useDebounced } from "@/components/common";
 import { TaskDialog } from "@/components/dialogs";
+import { AIBatchDialog } from "@/components/ai/ai-batch";
+import type { BatchItem } from "@/lib/ai/batch";
 import { cn } from "@/lib/utils";
 
 const STATUS_COLUMNS: Task["status"][] = ["todo", "doing", "done"];
 
 /* ---------- Kanban board ---------- */
 
-function Board({ onEdit }: { onEdit: (t: Task) => void }) {
+function Board({
+  onEdit,
+  onPlan,
+}: {
+  onEdit: (t: Task) => void;
+  onPlan: (plan: { label: string; items: BatchItem[] }) => void;
+}) {
   const data = useStore((s) => s.data);
   const updateTask = useStore((s) => s.updateTask);
   const [query, setQuery] = useState("");
@@ -71,9 +79,25 @@ function Board({ onEdit }: { onEdit: (t: Task) => void }) {
                 overCol === status ? "border-primary bg-signal-soft/30" : "border-border",
               )}
             >
-              <h2 className="eyebrow mb-3 flex items-center justify-between">
+              <h2 className="eyebrow mb-3 flex items-center justify-between gap-2">
                 {meta?.label ?? status}
-                <span className="font-mono text-[11px] text-muted-foreground">{items.length}</span>
+                <span className="ml-auto font-mono text-[11px] text-muted-foreground">{items.length}</span>
+                {items.length > 0 && (
+                  <button
+                    type="button"
+                    className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    title={`Ask the AI to plan the next actions for this column`}
+                    aria-label={`Plan ${meta?.label ?? status} with AI`}
+                    onClick={() =>
+                      onPlan({
+                        label: `${meta?.label ?? status} — plan with AI`,
+                        items: items.map((t) => ({ type: "task" as const, title: t.title, text: t.details })),
+                      })
+                    }
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </h2>
               <div className="flex flex-col gap-2">
                 {items.map((t) => (
@@ -259,6 +283,7 @@ export function BoardPage() {
   const [view, setView] = useState<"board" | "week">("board");
   const [editing, setEditing] = useState<Task | null>(null);
   const [open, setOpen] = useState(false);
+  const [planFor, setPlanFor] = useState<{ label: string; items: BatchItem[] } | null>(null);
   const openEdit = (t: Task) => {
     setEditing(t);
     setOpen(true);
@@ -303,7 +328,15 @@ export function BoardPage() {
           </div>
         }
       />
-      {view === "board" ? <Board onEdit={openEdit} /> : <WeekCalendar onEdit={openEdit} />}
+      {view === "board" ? <Board onEdit={openEdit} onPlan={setPlanFor} /> : <WeekCalendar onEdit={openEdit} />}
+      <AIBatchDialog
+        open={Boolean(planFor)}
+        onOpenChange={(nextOpen) => !nextOpen && setPlanFor(null)}
+        title={planFor?.label ?? "Plan with AI"}
+        modes={["plan", "summarize"]}
+        defaultMode="plan"
+        items={planFor?.items ?? []}
+      />
       <TaskDialog open={open} onOpenChange={setOpen} task={editing} />
     </>
   );
