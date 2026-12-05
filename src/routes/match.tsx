@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { GitMerge, Link2, X, Wrench, StickyNote } from "lucide-react";
-import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import {
   findDuplicateLinks,
@@ -14,7 +13,7 @@ import {
   type ToolDuplicatePair,
   type NoteDuplicatePair,
 } from "@/lib/matching";
-import { PageHeader, Button, EmptyState, ConfirmDialog } from "@/components/common";
+import { PageHeader, Button, EmptyState, ConfirmDialog, undoToast } from "@/components/common";
 import { MergeDialog } from "@/components/merge-dialog";
 
 export function MatchPage() {
@@ -70,7 +69,7 @@ export function MatchPage() {
         t.id === p.b.id ? (archive ? [{ ...t, archivedAt: new Date().toISOString() }] : []) : [t],
       ),
     });
-    toast.success(`Merged tools into “${p.a.name}”`);
+    undoToast(`Merged tools into “${p.a.name}”`, () => useStore.getState().undo());
     setToolPair(null);
   };
 
@@ -93,7 +92,7 @@ export function MatchPage() {
         n.id === p.b.id ? (archive ? [{ ...n, archivedAt: new Date().toISOString() }] : []) : [n],
       ),
     });
-    toast.success(`Merged notes into “${p.a.title}”`);
+    undoToast(`Merged notes into “${p.a.title}”`, () => useStore.getState().undo());
     setNotePair(null);
   };
 
