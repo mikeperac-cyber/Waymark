@@ -12,6 +12,49 @@ export function SectionPage() {
   const section = SECTIONS.find((s) => s.id === sectionId);
   const data = useStore((s) => s.data);
 
+  const resumePath = (() => {
+    try {
+      return localStorage.getItem(`waymark.sectionLast.${sectionId}`) ?? "";
+    } catch {
+      return "";
+    }
+  })();
+
+  // Actionable items for this section.
+  const actionItems: { id: string; label: string; to: string }[] = [];
+  if (section?.id === "capture") {
+    for (const l of data.links) {
+      if (!l.archivedAt && l.status === "inbox") actionItems.push({ id: l.id, label: l.title, to: "/links" });
+      if (actionItems.length >= 5) break;
+    }
+    for (const t of data.tools) {
+      if (!t.archivedAt && t.status === "idea") actionItems.push({ id: t.id, label: t.name, to: "/tools" });
+      if (actionItems.length >= 5) break;
+    }
+  } else if (section?.id === "plan") {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    for (const t of data.tasks) {
+      if (!t.archivedAt && t.status !== "done" && t.dueDate && t.dueDate <= todayStr) actionItems.push({ id: t.id, label: t.title, to: "/tasks" });
+      if (actionItems.length >= 5) break;
+    }
+    for (const r of data.reminders) {
+      if (!r.archivedAt && !r.done && r.remindAt.slice(0, 10) <= todayStr) actionItems.push({ id: r.id, label: r.title, to: "/reminders" });
+      if (actionItems.length >= 5) break;
+    }
+  } else if (section?.id === "write") {
+    for (const n of [...data.notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5)) {
+      if (!n.archivedAt) actionItems.push({ id: n.id, label: n.title, to: "/notes" });
+    }
+  }
+
+  // Stale items for a light maintenance cue.
+  const staleCount =
+    section?.id === "capture"
+      ? data.links.filter((l) => !l.archivedAt && l.status === "inbox").length
+      : section?.id === "plan"
+        ? data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < new Date().toISOString().slice(0, 10)).length
+        : 0;
+
   if (!section) {
     return (
       <div className="text-sm text-muted-foreground">Unknown section.</div>
@@ -44,6 +87,56 @@ export function SectionPage() {
           {section.hint}
         </span>
       </div>
+
+      {resumePath && resumePath !== `/section/${section.id}` && (
+        <div className="mb-4">
+          <Button onClick={() => void navigate({ to: resumePath })}>Resume where you left off</Button>
+        </div>
+      )}
+
+      {actionItems.length > 0 && (
+        <div className="mb-4 rounded-lg border border-border p-3">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Needs you</p>
+          <ul className="space-y-1">
+            {actionItems.map((it) => (
+              <li key={it.id}>
+                <button type="button" className="text-sm text-primary hover:underline" onClick={() => void navigate({ to: it.to })}>
+                  {it.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {staleCount > 0 && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
+          <span>{staleCount} stale item{staleCount === 1 ? "" : "s"} in this section.</span>
+          {section?.id === "plan" && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const ids = data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < new Date().toISOString().slice(0, 10)).map((t) => t.id);
+                if (ids.length) useStore.getState().archiveItems("task", ids);
+              }}
+            >
+              Archive overdue
+            </Button>
+          )}
+          {section?.id === "capture" && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const ids = data.links.filter((l) => !l.archivedAt && l.status === "inbox").map((l) => l.id);
+                if (ids.length) useStore.getState().updateLinks(ids, { status: "active" });
+              }}
+            >
+              Activate inbox links
+            </Button>
+          )}
+        </div>
+      )}
+
       {Object.values(counts).every((c) => c === 0) && (
         <EmptyState
           icon={<span className="h-2 w-2 rounded-full" style={{ background: section.hue }} />}
