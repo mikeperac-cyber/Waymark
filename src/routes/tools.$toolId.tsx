@@ -241,6 +241,18 @@ export function ToolPage() {
       </section>
 
       <div className="grid gap-8 md:grid-cols-2">
+        <section className="border-t border-border pt-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-display text-lg font-semibold">Links</h2>
+          </div>
+          {data.links
+            .filter((l) => !l.archivedAt && (l.toolIds ?? []).includes(toolId))
+            .map((l) => (
+              <button key={l.id} type="button" onClick={() => openUrl(l.url)} className="mb-2 block w-full text-left text-sm text-primary hover:underline">
+                {l.title}
+              </button>
+            ))}
+        </section>
         {["task", "note", "reminder"].map((kind) => (
           <section key={kind} className="border-t border-border pt-4">
             <div className="mb-3 flex items-center justify-between">

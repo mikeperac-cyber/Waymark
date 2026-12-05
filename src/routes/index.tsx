@@ -298,6 +298,37 @@ export function Dashboard() {
 
       <SectionMap counts={counts} />
 
+      <div className="panel p-3">
+        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Needs you across sections</p>
+        <div className="flex flex-wrap gap-2">
+          {m.activeLinks.filter((l) => l.status === "inbox").length > 0 && (
+            <Link to="/inbox" className="rounded-full border border-border px-2.5 py-1 text-xs hover:bg-muted">
+              Capture: {m.activeLinks.filter((l) => l.status === "inbox").length} inbox links
+            </Link>
+          )}
+          {data.tools.filter((t) => !t.archivedAt && t.status === "idea").length > 0 && (
+            <Link to="/inbox" className="rounded-full border border-border px-2.5 py-1 text-xs hover:bg-muted">
+              Capture: {data.tools.filter((t) => !t.archivedAt && t.status === "idea").length} idea tools
+            </Link>
+          )}
+          {m.overdueTasks.length > 0 && (
+            <Link to="/tasks" className="rounded-full border border-border px-2.5 py-1 text-xs hover:bg-muted">
+              Plan: {m.overdueTasks.length} overdue tasks
+            </Link>
+          )}
+          {m.activeReminders.filter((r) => r.remindAt.slice(0, 10) < t).length > 0 && (
+            <Link to="/reminders" className="rounded-full border border-border px-2.5 py-1 text-xs hover:bg-muted">
+              Plan: {m.activeReminders.filter((r) => r.remindAt.slice(0, 10) < t).length} overdue reminders
+            </Link>
+          )}
+          {m.activeNotes.filter((n) => n.tags.length === 0).length > 0 && (
+            <Link to="/notes" className="rounded-full border border-border px-2.5 py-1 text-xs hover:bg-muted">
+              Write: {m.activeNotes.filter((n) => n.tags.length === 0).length} untagged notes
+            </Link>
+          )}
+        </div>
+      </div>
+
       <div className="grid items-start gap-4 lg:grid-cols-[1.55fr_1fr]">
         <Panel
           title="Needs you today"

@@ -109,6 +109,7 @@ function LinkRow({
 
   return (
     <div
+      id={link.id}
       className={cn(
         "group flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 transition-colors",
         selected && "border-primary bg-signal-soft/40",

@@ -151,7 +151,7 @@ export function RemindersPage() {
 
       <div className="divide-y divide-border">
         {items.map((r) => (
-          <div key={r.id} className="flex flex-wrap items-center gap-3 px-1 py-4 transition-colors hover:bg-muted/30">
+          <div id={r.id} key={r.id} className="flex flex-wrap items-center gap-3 px-1 py-4 transition-colors hover:bg-muted/30">
             <input
               type="checkbox"
               checked={selected.has(r.id)}

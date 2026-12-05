@@ -140,7 +140,7 @@ export function TasksPage() {
             </h2>
             <div className="space-y-px">
               {items.map((x) => (
-                <div key={x.id} className="row group/row">
+                <div id={x.id} key={x.id} className="row group/row">
                   <input
                     type="checkbox"
                     className="h-3.5 w-3.5 shrink-0 accent-[var(--signal)]"

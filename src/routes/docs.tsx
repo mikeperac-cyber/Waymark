@@ -100,7 +100,7 @@ export function DocsPage() {
       )}
       <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
         {docs.map((d) => (
-          <article key={d.id} className="surface surface-interactive flex flex-col p-4 transition-colors">
+          <article id={d.id} key={d.id} className="surface surface-interactive flex flex-col p-4 transition-colors">
             <div className="flex items-start gap-2">
               <input
                 type="checkbox"

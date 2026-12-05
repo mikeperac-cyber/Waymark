@@ -1,5 +1,6 @@
 import { useParams, useNavigate } from "@tanstack/react-router";
 import { PageHeader, EmptyState, Button } from "@/components/common";
+import { toast } from "sonner";
 import { SECTIONS, sectionForPath } from "@/lib/sections";
 import { NAV_ICON } from "@/components/shell";
 import { useStore } from "@/lib/store";
@@ -103,13 +104,34 @@ export function SectionPage() {
             <Button
               variant="ghost"
               onClick={() => {
-                const ids = data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < new Date().toISOString().slice(0, 10)).map((t) => t.id);
-                if (ids.length) useStore.getState().archiveItems("task", ids);
+                const ids = data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < todayStr).map((t) => t.id);
+                if (ids.length) {
+                  useStore.getState().archiveItems("task", ids);
+                  toast("Archived overdue tasks", { action: { label: "Undo", onClick: () => useStore.getState().undo() } });
+                }
               }}
             >
               Archive overdue
             </Button>
           )}
+        </div>
+      )}
+
+      {section?.id === "capture" && data.links.filter((l) => !l.archivedAt && l.status === "inbox" && Date.now() - Date.parse(l.createdAt) > 7 * 86400000).length > 0 && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
+          <span>Old inbox links need triage.</span>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              const ids = data.links.filter((l) => !l.archivedAt && l.status === "inbox" && Date.now() - Date.parse(l.createdAt) > 7 * 86400000).map((l) => l.id);
+              if (ids.length) {
+                useStore.getState().updateLinks(ids, { status: "active" });
+                toast("Activated old inbox links", { action: { label: "Undo", onClick: () => useStore.getState().undo() } });
+              }
+            }}
+          >
+            Activate old links
+          </Button>
         </div>
       )}
 

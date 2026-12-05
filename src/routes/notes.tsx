@@ -104,7 +104,7 @@ export function NotesPage() {
       {!notes.length && <EmptyState icon={<StickyNote />} title="No notes here" body="" hue="write" />}
       <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
         {notes.map((n) => (
-          <article key={n.id} className="surface surface-interactive flex flex-col p-4">
+          <article id={n.id} key={n.id} className="surface surface-interactive flex flex-col p-4">
             <div className="flex items-start gap-2">
               <input
                 type="checkbox"

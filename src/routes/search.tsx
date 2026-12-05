@@ -7,6 +7,7 @@ import { Search, X, Bookmark, ListChecks, StickyNote, Clock as ClockIcon, Wrench
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader, btnPrimary, inputCls, EmptyState, Select, Tag } from "@/components/common";
 import { cn } from "@/lib/utils";
+import { recordRecentItem } from "@/lib/recent-items";
 
 export function SearchPage() {
   // Seed from the stored query so a saved view (including one pinned in the
@@ -17,7 +18,7 @@ export function SearchPage() {
   const [sort, setSort] = useState<SearchSort>(initialQuery.sort);
   const [tagFilter, setTagFilter] = useState(initialQuery.tags[0] ?? "");
   const [sectionFilter, setSectionFilter] = useState("");
-  const [groupBy, setGroupBy] = useState<"type" | "section">("type");
+  const [groupBy, setGroupBy] = useState<"type" | "section" | "tag" | "due">("type");
   const [recent, setRecent] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("waymark-recent-searches") ?? "[]"); } catch { return []; }
   });
@@ -83,6 +84,8 @@ export function SearchPage() {
   }, [results, sectionFilter]);
 
   const grouped = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const weekAhead = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
     const groups =
       groupBy === "section"
         ? (["capture", "plan", "write"] as const).map((s) => ({
@@ -90,13 +93,35 @@ export function SearchPage() {
             label: s.charAt(0).toUpperCase() + s.slice(1),
             icon: <span className="h-1.5 w-1.5 rounded-full" style={{ background: `var(--section-${s})` }} aria-hidden="true" />,
           }))
-        : (["link", "task", "note", "reminder", "tool", "doc"] as const).map((t) => ({
-            key: t,
-            label: TYPE_META[t].label,
-            icon: TYPE_META[t].icon,
-          }));
-    const keyOf = (r: SearchResult) =>
-      groupBy === "section" ? TYPE_SECTION[r.type] : r.type;
+        : groupBy === "tag"
+          ? Array.from(new Set(filteredResults.flatMap((r) => (r.tags?.length ? r.tags : ["Untagged"])))).map((t) => ({
+              key: t,
+              label: t,
+              icon: <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />,
+            }))
+          : groupBy === "due"
+            ? (["Overdue", "Today", "This week", "Later", "No date"] as const).map((s) => ({
+                key: s,
+                label: s,
+                icon: <ClockIcon className="h-3 w-3" />,
+              }))
+            : (["link", "task", "note", "reminder", "tool", "doc"] as const).map((t) => ({
+                key: t,
+                label: TYPE_META[t].label,
+                icon: TYPE_META[t].icon,
+              }));
+    const keyOf = (r: SearchResult) => {
+      if (groupBy === "section") return TYPE_SECTION[r.type];
+      if (groupBy === "tag") return r.tags?.[0] ?? "Untagged";
+      if (groupBy === "due") {
+        if (!r.dueDate) return "No date";
+        if (r.dueDate < todayStr) return "Overdue";
+        if (r.dueDate === todayStr) return "Today";
+        if (r.dueDate <= weekAhead) return "This week";
+        return "Later";
+      }
+      return r.type;
+    };
     const buckets = new Map<string, SearchResult[]>();
     for (const r of filteredResults) {
       const k = keyOf(r);
@@ -143,7 +168,7 @@ export function SearchPage() {
             <Select className="w-auto" value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }, { value: "docs", label: "Documents" }]} />
             <Select className="w-auto" value={tagFilter} onChange={setTagFilter} options={[{ value: "", label: "All tags" }, ...tags.map((t) => ({ value: t.name, label: t.name }))]} />
             <Select className="w-auto" value={sectionFilter} onChange={setSectionFilter} options={[{ value: "", label: "All sections" }, { value: "capture", label: "Capture" }, { value: "plan", label: "Plan" }, { value: "write", label: "Write" }]} />
-            <Select className="w-auto" value={groupBy} onChange={setGroupBy} options={[{ value: "type", label: "Group by type" }, { value: "section", label: "Group by section" }]} />
+            <Select className="w-auto" value={groupBy} onChange={setGroupBy} options={[{ value: "type", label: "Group by type" }, { value: "section", label: "Group by section" }, { value: "tag", label: "Group by tag" }, { value: "due", label: "Group by due date" }]} />
             <Select className="w-auto" value={sort} onChange={setSort} options={[{ value: "relevance", label: "Relevance" }, { value: "date-desc", label: "Recently updated" }, { value: "date-asc", label: "Oldest" }, { value: "due-date-asc", label: "Due soon" }, { value: "favorited", label: "Favorited" }]} />
             <button className={btnPrimary} onClick={handleSearch}><Search className="h-3.5 w-3.5" />Search</button>
           </div>
@@ -182,6 +207,7 @@ export function SearchPage() {
 function ResultRow({ result, active, highlight }: { result: SearchResult; active?: boolean; highlight?: (text: string) => React.ReactNode }) {
   const navigate = useNavigate();
   const open = () => {
+    recordRecentItem(result.type, result.id, result.title);
     if (result.type === "link") {
       const link = useStore.getState().data.links.find((l) => l.id === result.id);
       if (link) {
@@ -195,17 +221,17 @@ function ResultRow({ result, active, highlight }: { result: SearchResult; active
       return;
     }
     if (result.type === "doc") {
-      void navigate({ to: "/docs" });
+      void navigate({ to: "/docs", hash: result.id });
       return;
     }
     const to = result.type === "task" ? "/tasks" : result.type === "note" ? "/notes" : "/reminders";
-    void navigate({ to });
+    void navigate({ to, hash: result.id });
   };
   return (
-    <li className="list-none">
+    <li className="list-none flex items-start gap-2">
       <button
         type="button"
-        className={cn("group flex w-full items-start gap-3 p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", active && "bg-muted/60")}
+        className={cn("group flex min-w-0 flex-1 items-start gap-3 p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", active && "bg-muted/60")}
         onClick={open}
       >
       <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: `var(--section-${TYPE_SECTION[result.type]})` }} aria-hidden="true" />
@@ -217,9 +243,13 @@ function ResultRow({ result, active, highlight }: { result: SearchResult; active
         {result.tags?.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{result.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span>}
         {result.dueDate && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">Due: {result.dueDate}</span>}
         {result.favorite && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Favorited</span>}
+        {(result.favorite || result.pinned) && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">Boosted in results</span>}
         {result.pinned && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Pinned</span>}
       </span>
       </button>
+      <div className="flex shrink-0 flex-col gap-1 pt-3">
+        <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" onClick={() => useStore.getState().archiveItem(result.type, result.id)}>Archive</button>
+      </div>
     </li>
   );
 }

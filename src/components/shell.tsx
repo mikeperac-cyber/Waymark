@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Command } from "cmdk";
 import { AI_PALETTE_VERBS } from "@/lib/ai/features";
@@ -67,6 +67,8 @@ import { useClipboardMonitor } from "@/hooks/use-clipboard-monitor";
 import { collectTags } from "@/lib/store";
 import { workspaceCounts } from "@/lib/workspace-counts";
 import { useSavedViews, recordViewUse } from "@/lib/saved-views";
+import { loadRecentItems, subscribeRecentItems, type RecentItem } from "@/lib/recent-items";
+import { runUnifiedSearch } from "@/lib/search";
 import logo from "@/assets/logo.png";
 
 type DialogKind = "link" | "tool" | "task" | "note" | "reminder" | "doc";
@@ -308,6 +310,7 @@ function Sidebar({
   const navigate = useNavigate();
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const pinnedViews = useSavedViews().filter((v) => v.pinned);
+  const recentItems = useSyncExternalStore(subscribeRecentItems, loadRecentItems, loadRecentItems);
 
   // Debounce the O(n²) dedupe scans so rapid edits don't recompute per keystroke.
   const dupLinks = useDebounced(data.links, 1000);
@@ -339,6 +342,8 @@ function Sidebar({
     const todayStr = today();
     let tasksOverdue = 0;
     let remindersOverdue = 0;
+    const inboxLinks = data.links.filter((l) => !l.archivedAt && l.status === "inbox").length;
+    const ideaTools = data.tools.filter((t) => !t.archivedAt && t.status === "idea").length;
     for (const t of data.tasks) {
       if (t.archivedAt || t.status === "done") continue;
       if (t.dueDate && t.dueDate < todayStr) tasksOverdue++;
@@ -353,6 +358,9 @@ function Sidebar({
       "/eisenhower": tasksOverdue,
       "/dependencies": tasksOverdue,
       "/reminders": remindersOverdue,
+      "/links": inboxLinks,
+      "/tools": ideaTools,
+      "/inbox": inboxLinks + ideaTools,
     };
   }, [data]);
 
@@ -726,6 +734,45 @@ function Sidebar({
             </div>
           </div>
         )}
+        {!collapsed && recentItems.length > 0 && (
+          <div className="mb-3">
+            <div className="nav-section" style={{ "--nav-hue": "var(--section-write-railed)" } as CSSProperties}>
+              <span className="nav-section-dot" />
+              Recent
+            </div>
+            <div className="space-y-px">
+              {recentItems.slice(0, 5).map((item: RecentItem) => {
+                const to =
+                  item.type === "tool"
+                    ? "/tools/$toolId"
+                    : item.type === "task"
+                      ? "/tasks"
+                      : item.type === "note"
+                        ? "/notes"
+                        : item.type === "reminder"
+                          ? "/reminders"
+                          : item.type === "doc"
+                            ? "/docs"
+                            : "/links";
+                const params = item.type === "tool" ? { toolId: item.id } : undefined;
+                const hash = item.type === "tool" ? undefined : item.id;
+                return (
+                  <Link
+                    key={`${item.type}:${item.id}`}
+                    to={to}
+                    params={params}
+                    {...(hash ? { hash } : {})}
+                    className="nav-item w-full"
+                    style={{ "--nav-hue": "var(--section-write-railed)" } as CSSProperties}
+                  >
+                    <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[to] ?? <Clock className="h-4 w-4" />}</span>
+                    <span className="min-w-0 flex-1 truncate text-left">{item.title}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {!collapsed && pinnedViews.length > 0 && (
           <div className="mb-3">
             <div className="nav-section" style={{ "--nav-hue": "var(--section-curate-railed)" } as CSSProperties}>
@@ -733,7 +780,9 @@ function Sidebar({
               Pinned views
             </div>
             <div className="space-y-px">
-              {pinnedViews.map((view) => (
+              {pinnedViews.map((view) => {
+                const count = runUnifiedSearch({ q: view.q, scope: view.scope, tags: view.tags, sort: view.sort, limit: 1000, offset: 0 }, data).length;
+                return (
                 <button
                   key={view.id}
                   type="button"
@@ -750,8 +799,10 @@ function Sidebar({
                     <Bookmark className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1 truncate text-left">{view.name}</span>
+                  {count > 0 && <span className="ml-auto font-mono text-[10px] text-muted-foreground">{count}</span>}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -1425,6 +1476,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!narrow) setForceExpanded(false);
     if (!narrow) setDrawerOpen(false);
   }, [narrow]);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
   const autoCollapsed = narrow && sidebarMode === "expanded" && !forceExpanded;
   const effectiveSidebarMode = narrow ? "hidden" : (autoCollapsed ? "collapsed" : sidebarMode);
   const toggleSidebarMode = () => {
