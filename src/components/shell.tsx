@@ -26,6 +26,7 @@ import {
   Globe,
   Undo2,
   Minus,
+  Minimize2,
   Square,
   Copy,
   X,
@@ -196,14 +197,20 @@ function NavItem({
   hue,
   label,
   count,
+  urgent,
   collapsed,
+  pinned,
+  onTogglePin,
 }: {
   to: string;
   exact?: boolean | undefined;
   hue: string;
   label: string;
   count?: number | undefined;
+  urgent?: number | undefined;
   collapsed?: boolean;
+  pinned?: boolean;
+  onTogglePin?: () => void;
 }) {
   // Derive the active state from the router rather than Link's activeProps.
   // activeProps only merges a className in this TanStack version: passing a
@@ -227,7 +234,27 @@ function NavItem({
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1 truncate">{label}</span>
-            {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
+            {typeof urgent === "number" && urgent > 0 && (
+              <span className="nav-count nav-count-urgent" title={`${urgent} overdue`}>{urgent}</span>
+            )}
+            {typeof count === "number" && count > 0 && !(typeof urgent === "number" && urgent > 0) && (
+              <span className="nav-count">{count}</span>
+            )}
+            {onTogglePin && (
+              <button
+                type="button"
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(); }}
+                className={cn(
+                  "ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-sidebar-muted opacity-0 transition-opacity hover:text-warning group-hover:opacity-100",
+                  pinned && "opacity-100 text-warning",
+                )}
+                title={pinned ? "Unpin from sidebar" : "Pin to sidebar"}
+                aria-label={pinned ? `Unpin ${label}` : `Pin ${label}`}
+                aria-pressed={pinned}
+              >
+                <Star className={cn("h-3 w-3", pinned && "fill-current")} />
+              </button>
+            )}
           </>
         )}
       </Link>
@@ -237,7 +264,10 @@ function NavItem({
           className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-sidebar-border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground opacity-0 shadow-lift transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
         >
           {label}
-          {typeof count === "number" && count > 0 && (
+          {typeof urgent === "number" && urgent > 0 && (
+            <span className="ml-1.5 font-mono text-[10px] text-destructive">{urgent} overdue</span>
+          )}
+          {typeof count === "number" && count > 0 && !(typeof urgent === "number" && urgent > 0) && (
             <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{count}</span>
           )}
         </span>
@@ -250,10 +280,14 @@ function Sidebar({
   onSearch,
   onQuickAdd,
   sidebarMode,
+  zen,
+  onToggleZen,
 }: {
   onSearch: () => void;
   onQuickAdd: (k: DialogKind) => void;
   sidebarMode: "expanded" | "collapsed" | "hidden";
+  zen?: boolean;
+  onToggleZen?: () => void;
 }) {
   const data = useStore((s) => s.data);
   // Live focus session. Select the badge value, not the session object: the
@@ -336,6 +370,27 @@ function Sidebar({
     };
   }, [data, tagCount, dupCount, activeFocus]);
 
+  const urgentCounts = useMemo<Record<string, number>>(() => {
+    const todayStr = today();
+    let tasksOverdue = 0;
+    let remindersOverdue = 0;
+    for (const t of data.tasks) {
+      if (t.archivedAt || t.status === "done") continue;
+      if (t.dueDate && t.dueDate < todayStr) tasksOverdue++;
+    }
+    for (const r of data.reminders) {
+      if (r.archivedAt || r.done) continue;
+      if (r.remindAt && r.remindAt.slice(0, 10) < todayStr) remindersOverdue++;
+    }
+    return {
+      "/tasks": tasksOverdue,
+      "/board": tasksOverdue,
+      "/eisenhower": tasksOverdue,
+      "/dependencies": tasksOverdue,
+      "/reminders": remindersOverdue,
+    };
+  }, [data]);
+
   const quickAdd: { kind: DialogKind; label: string; icon: ReactNode }[] = [
     { kind: "link", label: "New link", icon: <Link2 className="h-4 w-4" /> },
     { kind: "tool", label: "New tool", icon: <Wrench className="h-4 w-4" /> },
@@ -345,8 +400,54 @@ function Sidebar({
     { kind: "doc", label: "New document", icon: <FileText className="h-4 w-4" /> },
   ];
 
-  const collapsed = sidebarMode === "collapsed";
-  const widthCls = collapsed ? "w-16" : "w-60";
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<number | null>(null);
+  useEffect(() => {
+    setPeek(false);
+  }, [sidebarMode]);
+  const collapsed = sidebarMode === "collapsed" && !peek;
+
+  // Resizable expanded width, persisted.
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem("waymark.sidebar.width"));
+      return Number.isFinite(v) && v >= 200 && v <= 420 ? v : 240;
+    } catch {
+      return 240;
+    }
+  });
+  const resizingRef = useRef(false);
+  const widthRef = useRef(sidebarWidth);
+  useEffect(() => { widthRef.current = sidebarWidth; }, [sidebarWidth]);
+
+  // Pinned nav routes.
+  const [pinnedRoutes, setPinnedRoutes] = useState<string[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("waymark.nav.pinned") ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const togglePin = (route: string) =>
+    setPinnedRoutes((prev) => {
+      const next = prev.includes(route) ? prev.filter((x) => x !== route) : [...prev, route];
+      try {
+        localStorage.setItem("waymark.nav.pinned", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+
+  const widthCls = collapsed ? "w-16" : "";
+
+  const handleEnter = () => {
+    if (sidebarMode !== "collapsed") return;
+    if (peekTimer.current) window.clearTimeout(peekTimer.current);
+    setPeek(true);
+  };
+  const handleLeave = () => {
+    if (peekTimer.current) window.clearTimeout(peekTimer.current);
+    peekTimer.current = window.setTimeout(() => setPeek(false), 160);
+  };
 
   // Folded nav groups are a per-viewer convenience; storage may be unavailable.
   const [folded, setFolded] = useState<Set<string>>(() => {
@@ -393,9 +494,15 @@ function Sidebar({
     exact ? pathname === to : pathname === to || pathname.startsWith(to.endsWith("/") ? to : `${to}/`);
 
   if (sidebarMode === "hidden") return null;
+  if (zen) return null;
 
   return (
-    <aside className={cn("flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground", widthCls)}>
+    <aside
+      onMouseEnter={handleEnter}
+      onMouseLeave={handleLeave}
+      className={cn("relative flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground", widthCls)}
+      style={{ width: collapsed ? undefined : sidebarWidth }}
+    >
       <div className="flex items-center gap-2.5 px-4 pb-3 pt-4">
         <img src={logo} alt="Waymark" className="h-7 w-7 rounded-md" />
         {!collapsed && (
@@ -534,7 +641,14 @@ function Sidebar({
               <div className="nav-section nav-section-toggle flex w-full items-center" style={{ "--nav-hue": section.railHue } as CSSProperties}>
                 <button
                   type="button"
-                  onClick={() => void navigate({ to: "/section/$sectionId", params: { sectionId: section.id } })}
+                  onClick={() => {
+                    let target = `/section/${section.id}`;
+                    try {
+                      const stored = localStorage.getItem(`waymark.sectionLast.${section.id}`);
+                      if (stored && section.routes.some((r) => r.to === stored)) target = stored;
+                    } catch {}
+                    void navigate({ to: target });
+                  }}
                   className="flex flex-1 items-center gap-1.5 rounded-sm text-left hover:underline"
                   title={`Open ${section.label} overview`}
                 >
@@ -564,13 +678,42 @@ function Sidebar({
                   hue={section.railHue}
                   label={route.label}
                   count={counts[route.to]}
+                  urgent={urgentCounts[route.to]}
                   collapsed={collapsed}
+                  pinned={pinnedRoutes.includes(route.to)}
+                  onTogglePin={() => togglePin(route.to)}
                 />
               ))}
             </div>
           </div>
           );
         })}
+        {!collapsed && pinnedRoutes.length > 0 && (
+          <div className="mb-3">
+            <div className="nav-section" style={{ "--nav-hue": "var(--section-plan-railed)" } as CSSProperties}>
+              <span className="nav-section-dot" />
+              Pinned
+            </div>
+            <div className="space-y-px">
+              {pinnedRoutes.map((r) => {
+                const route = ALL_ROUTES.find((x) => x.to === r);
+                if (!route) return null;
+                const section = SECTIONS.find((s) => s.routes.some((x) => x.to === r));
+                return (
+                  <Link
+                    key={r}
+                    to={r}
+                    className="nav-item w-full"
+                    style={{ "--nav-hue": section?.railHue ?? "var(--sidebar-muted)" } as CSSProperties}
+                  >
+                    <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[r]}</span>
+                    <span className="min-w-0 flex-1 truncate text-left">{route.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {!collapsed && recents.length > 0 && (
           <div className="mb-3">
             <div className="nav-section" style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}>
@@ -629,7 +772,23 @@ function Sidebar({
       </nav>
 
       {!collapsed && (
-        <div className="border-t border-sidebar-border p-3">
+        <div className="border-t border-sidebar-border p-3 space-y-1">
+          <p className="px-2.5 pb-1 font-mono text-[10px] text-sidebar-muted">
+            AI: {useStore.getState().data.settings.ai?.enabled ? useStore.getState().data.settings.ai.providerId : "off"}
+            {" · "}Last backup: {(() => { try { return localStorage.getItem("waymark.lastBackup") ?? "never"; } catch { return "never"; } })()}
+          </p>
+          <button
+            onClick={() => onToggleZen?.()}
+            className="nav-item w-full"
+            style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}
+            title="Toggle zen mode (hide sidebar)"
+          >
+            <span className="nav-icon flex shrink-0 items-center">
+              <Minimize2 className="h-4 w-4" />
+            </span>
+            <span className="flex-1 text-left">Zen mode</span>
+            <span className="sidebar-kbd">Ctrl ⇧ Z</span>
+          </button>
           <button
             onClick={() => {
               if (useStore.getState().canUndo()) {
@@ -668,6 +827,32 @@ function Sidebar({
             </span>
           </button>
         </div>
+      )}
+      {!collapsed && (
+        <div
+          className="absolute right-0 top-0 h-full w-1.5 cursor-col-resize hover:bg-sidebar-accent/40"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            resizingRef.current = true;
+            const startX = e.clientX;
+            const startW = widthRef.current;
+            const onMove = (ev: MouseEvent) => {
+              const next = Math.min(420, Math.max(200, startW + (ev.clientX - startX)));
+              widthRef.current = next;
+              setSidebarWidth(next);
+            };
+            const onUp = () => {
+              resizingRef.current = false;
+              window.removeEventListener("mousemove", onMove);
+              window.removeEventListener("mouseup", onUp);
+              try {
+                localStorage.setItem("waymark.sidebar.width", String(widthRef.current));
+              } catch {}
+            };
+            window.addEventListener("mousemove", onMove);
+            window.addEventListener("mouseup", onUp);
+          }}
+        />
       )}
     </aside>
   );
@@ -731,6 +916,18 @@ function Palette({
   const tools = data.tools.filter((t) => !t.archivedAt);
   const tasks = data.tasks.filter((t) => !t.archivedAt && t.status !== "done").slice(0, 30);
   const notes = data.notes.filter((n) => !n.archivedAt).slice(0, 30);
+
+  const paletteRouteCounts = useMemo<Record<string, number>>(() => {
+    let archived = 0, l = 0, t = 0, tk = 0, r = 0, n = 0, d = 0;
+    for (const x of data.links) x.archivedAt ? archived++ : l++;
+    for (const x of data.tools) x.archivedAt ? archived++ : t++;
+    for (const x of data.tasks) { if (x.archivedAt) archived++; else if (x.status !== "done") tk++; }
+    for (const x of data.reminders) { if (x.archivedAt) archived++; else if (!x.done) r++; }
+    for (const x of data.notes) x.archivedAt ? archived++ : n++;
+    for (const x of data.docs) x.archivedAt ? archived++ : d++;
+    const tagCount = collectTags(data).length;
+    return { "/links": l, "/tools": t, "/tasks": tk, "/board": tk, "/eisenhower": tk, "/dependencies": tk, "/reminders": r, "/notes": n, "/docs": d, "/tags": tagCount, "/archive": archived };
+  }, [data]);
 
   return (
     <div
@@ -932,6 +1129,14 @@ function Palette({
                     <span className="ml-auto text-[10px] font-normal normal-case tracking-normal text-muted-foreground/70">
                       {section.hint}
                     </span>
+                    {(() => {
+                      const c = section.routes.reduce((a, r) => a + (paletteRouteCounts[r.to] ?? 0), 0);
+                      return c > 0 ? (
+                        <span className="ml-2 rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          {c}
+                        </span>
+                      ) : null;
+                    })()}
                   </span>
                 }
               >
@@ -1165,6 +1370,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = useStore((s) => s.hydrated);
   const onboarded = useStore((s) => s.data.onboarded);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [zen, setZen] = useState(false);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -1186,6 +1392,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       const prev = JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
       const next = [clean, ...prev.filter((p) => p !== clean)].slice(0, 5);
       localStorage.setItem(key, JSON.stringify(next));
+      const sec = sectionForPath(clean);
+      if (sec && sec.id !== "overview" && sec.routes.some((r) => r.to === clean)) {
+        localStorage.setItem(`waymark.sectionLast.${sec.id}`, clean);
+      }
     } catch {}
   }, [pathname]);
 
@@ -1298,6 +1508,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         e.preventDefault();
         toggleSidebarMode();
       }
+      if (mod && e.shiftKey && e.key.toLowerCase() === "z") {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("input, textarea, select, [contenteditable]")) return;
+        e.preventDefault();
+        setZen((v) => !v);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1355,7 +1571,20 @@ export function AppShell({ children }: { children: ReactNode }) {
           onSearch={() => setPaletteOpen(true)}
           onQuickAdd={setDialog}
           sidebarMode={effectiveSidebarMode}
+          zen={zen}
+          onToggleZen={() => setZen((v) => !v)}
         />
+        {zen && (
+          <button
+            type="button"
+            onClick={() => setZen(false)}
+            title="Exit zen mode"
+            aria-label="Exit zen mode"
+            className="fixed left-3 top-3 z-40 flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-lift transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <SidebarIcon className="h-4 w-4" />
+          </button>
+        )}
         {sidebarMode === "hidden" && !isElectron() && (
           <button
             type="button"

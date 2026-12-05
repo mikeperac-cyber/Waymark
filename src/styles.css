@@ -583,6 +583,10 @@
   .nav-item[data-active="true"] .nav-count {
     color: color-mix(in oklab, var(--nav-hue) 55%, var(--sidebar-foreground));
   }
+  .nav-count-urgent {
+    color: var(--destructive);
+    font-weight: 600;
+  }
 
   /* Section label inside the sidebar rail. Full hue, no blend, so what you
      read is exactly the colour the section owns. */
