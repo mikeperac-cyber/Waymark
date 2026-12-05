@@ -5,7 +5,7 @@ import { useDebounced } from "@/components/common";
 import { useNavigate } from "@tanstack/react-router";
 import { Search, X, Bookmark, ListChecks, StickyNote, Clock as ClockIcon, Wrench, Star, Download, FileText } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PageHeader, btnPrimary, inputCls, EmptyState, Select, Tag } from "@/components/common";
+import { PageHeader, btnPrimary, inputCls, EmptyState, Select, Tag, undoToast } from "@/components/common";
 import { cn } from "@/lib/utils";
 import { recordRecentItem } from "@/lib/recent-items";
 
@@ -247,7 +247,7 @@ function ResultRow({ result, active, highlight }: { result: SearchResult; active
       </span>
       </button>
       <div className="flex shrink-0 flex-col gap-1 pt-3">
-        <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" onClick={() => { useStore.getState().archiveItem(result.type, result.id); useStore.getState().runSearch(); }}>Archive</button>
+        <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" onClick={() => { useStore.getState().archiveItem(result.type, result.id); undoToast("Archived item", () => useStore.getState().undo()); useStore.getState().runSearch(); }}>Archive</button>
       </div>
     </li>
   );

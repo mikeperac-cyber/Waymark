@@ -12,6 +12,7 @@ import {
   btnGhost,
   ConfirmDialog,
   Toolbar,
+  undoToast,
 } from "@/components/common";
 import { ReminderDialog } from "@/components/dialogs";
 import { SelectAll } from "@/components/bulk-edit-bar";
@@ -129,7 +130,7 @@ export function RemindersPage() {
             onClick={() =>
               bulk(() => {
                 useStore.getState().archiveItems("reminder", picked);
-                toast.success("Archived");
+                undoToast("Archived reminders", () => useStore.getState().undo());
               })
             }
           >

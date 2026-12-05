@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { StickyNote, Plus, Pin, Archive } from "lucide-react";
 import { useStore } from "@/lib/store";
 import type { Note } from "@/lib/types";
-import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced, undoToast } from "@/components/common";
 import { NoteDialog } from "@/components/dialogs";
 import { AIBatchDialog } from "@/components/ai/ai-batch";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
@@ -138,7 +138,7 @@ export function NotesPage() {
               <Button
                 variant="icon"
                 title="Archive note"
-                onClick={() => archiveItem("note", n.id)}
+                onClick={() => { archiveItem("note", n.id); undoToast("Archived note", () => useStore.getState().undo()); }}
               >
                 <Archive size={14} />
               </Button>

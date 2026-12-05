@@ -35,6 +35,7 @@ import {
   inputCls,
   useDebounced,
   ConfirmDialog,
+  undoToast,
 } from "@/components/common";
 import { LinkDialog } from "@/components/dialogs";
 
@@ -427,7 +428,7 @@ export function LinksPage() {
             onClick={() => {
               useStore.getState().archiveItems("link", [...selected]);
               setSelected(new Set());
-              toast.success("Archived");
+              undoToast("Archived links", () => useStore.getState().undo());
             }}
           >
             <Archive className="h-4 w-4" /> Archive

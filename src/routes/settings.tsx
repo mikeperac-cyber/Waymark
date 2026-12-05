@@ -39,7 +39,7 @@ import { mergeWorkspaces, describeMerge } from "@/lib/merge";
 import { ExportImportPanel } from "@/components/export-import-panel";
 import { downloadICS } from "@/lib/ical";
 import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/sync";
-import { PageHeader, Button, Modal, inputCls, Field, Select, btnSecondary } from "@/components/common";
+import { PageHeader, Button, Modal, inputCls, Field, Select, btnSecondary, SaveStatus, LoadingState, ErrorState } from "@/components/common";
 import { getWorkspaceHealth } from "@/lib/health";
 import { decryptBackup, encryptBackup, isEncryptedBackup } from "@/lib/crypto";
 import { cn } from "@/lib/utils";
@@ -53,10 +53,13 @@ export function SettingsPage() {
   const [pending, setPending] = useState<{ data: WorkspaceData; source: "file" | "snapshot" } | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsInfo | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [backupsLoading, setBackupsLoading] = useState(false);
+  const [backupsError, setBackupsError] = useState<string | null>(null);
   const [freeSpace, setFreeSpace] = useState<string>("");
   const [backupCheck, setBackupCheck] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [keyStatus, setKeyStatus] = useState<Record<string, boolean>>({});
+  const [keySaveStatus, setKeySaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [keyDraft, setKeyDraft] = useState("");
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -80,20 +83,29 @@ export function SettingsPage() {
   const saveKey = async () => {
     const key = keyDraft.trim();
     if (!key) return;
+    setKeySaveStatus("saving");
     const ok = await desktop?.aiSetKey?.(ai.providerId, key);
     if (ok) {
       setKeyDraft("");
       await refreshKeyStatus();
+      setKeySaveStatus("saved");
       toast.success(`Key saved for ${aiProvider?.label ?? ai.providerId}.`);
     } else {
+      setKeySaveStatus("error");
       toast.error("Could not save that key. Try again from the desktop app.");
     }
   };
 
   const clearKey = async () => {
+    setKeySaveStatus("saving");
     const ok = await desktop?.aiClearKey?.(ai.providerId);
     await refreshKeyStatus();
-    if (ok) toast.success("Key removed.");
+    if (ok) {
+      setKeySaveStatus("saved");
+      toast.success("Key removed.");
+    } else {
+      setKeySaveStatus("error");
+    }
   };
 
   const testConnection = async () => {
@@ -148,10 +160,15 @@ export function SettingsPage() {
 
   const refreshBackups = async () => {
     if (!desktop?.listBackups) return;
+    setBackupsLoading(true);
+    setBackupsError(null);
     try {
       setBackups(await desktop.listBackups());
     } catch {
+      setBackupsError("Could not load local snapshots.");
       toast.error("Could not load local snapshots.");
+    } finally {
+      setBackupsLoading(false);
     }
   };
 
@@ -436,7 +453,11 @@ export function SettingsPage() {
           {desktop?.listBackups && (
             <div className="mt-5">
               <h3 className="mb-2 text-sm font-medium">Local snapshots</h3>
-              {!backups.length ? (
+              {backupsLoading ? (
+                <LoadingState label="Loading snapshots…" />
+              ) : backupsError ? (
+                <ErrorState title="Snapshots unavailable" body={backupsError} onRetry={() => void refreshBackups()} />
+              ) : !backups.length ? (
                 <p className="text-xs text-muted-foreground">No automatic snapshots yet.</p>
               ) : (
                 <div className="divide-y divide-border rounded-md border border-border">
@@ -679,6 +700,7 @@ export function SettingsPage() {
                 )}
               </div>
               <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                <SaveStatus status={keySaveStatus} />
                 <span>{keyStatus[ai.providerId] ? "A key is saved for this provider." : "No key saved for this provider."}</span>
                 {aiProvider?.docs && (
                   <button

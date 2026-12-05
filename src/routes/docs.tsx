@@ -3,7 +3,7 @@ import { FileText, Plus, Table2, Archive, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import type { Doc } from "@/lib/types";
-import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced, undoToast } from "@/components/common";
 import { relativeTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { DocDialog } from "@/components/dialogs";
@@ -127,7 +127,7 @@ export function DocsPage() {
               <Button
                 variant="icon"
                 title="Archive document"
-                onClick={() => archiveItem("doc", d.id)}
+                onClick={() => { archiveItem("doc", d.id); undoToast("Archived document", () => useStore.getState().undo()); }}
               >
                 <Archive size={14} />
               </Button>

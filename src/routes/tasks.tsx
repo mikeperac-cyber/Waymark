@@ -6,7 +6,7 @@ import { useStore } from "@/lib/store";
 import type { Task } from "@/lib/types";
 import { priorityRank } from "@/lib/types";
 import { today, formatDate } from "@/lib/dates";
-import { PageHeader, Button, EmptyState, PriorityBadge, Checkbox, Toolbar, inputCls, useDebounced } from "@/components/common";
+import { PageHeader, Button, EmptyState, PriorityBadge, Checkbox, Toolbar, inputCls, useDebounced, undoToast } from "@/components/common";
 import { TaskEditor } from "@/components/task-editor-extension";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
 import { RelatedItems } from "@/components/related-items";
@@ -200,7 +200,7 @@ export function TasksPage() {
                     >
                       <Pencil size={14} />
                     </Button>
-                    <Button variant="icon" title="Archive task" onClick={() => archiveItem("task", x.id)}>
+                    <Button variant="icon" title="Archive task" onClick={() => { archiveItem("task", x.id); undoToast("Archived task", () => useStore.getState().undo()); }}>
                       <Archive size={14} />
                     </Button>
                   </span>
