@@ -5,6 +5,7 @@ import { X, Plus, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import { ALL_ROUTES, SECTIONS, sectionForPath } from "@/lib/sections";
+import { workspaceCounts } from "@/lib/workspace-counts";
 import type { LinkStatus, ToolStatus, Priority, TaskStatus } from "@/lib/types";
 import { LINK_STATUSES, TOOL_STATUSES, PRIORITIES, TASK_STATUSES } from "@/lib/types";
 
@@ -345,6 +346,8 @@ export function PageHeader({
     r.exact ? clean === r.to : clean === r.to || clean.startsWith(`${r.to}/`),
   );
   const section = !plain && known ? sectionForPath(clean) : null;
+  const data = useStore((s) => s.data);
+  const counts = workspaceCounts(data);
   const summary = description ?? section?.purpose;
 
   return (
@@ -368,9 +371,14 @@ export function PageHeader({
                   void navigate({ to: "/section/$sectionId", params: { sectionId: next } });
                 }}
               >
-                {SECTIONS.map((s) => (
-                  <option key={s.id} value={s.id}>{s.label}</option>
-                ))}
+                {SECTIONS.map((s) => {
+                  const total = s.routes.reduce((a, r) => a + (counts[r.to] ?? 0), 0);
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.label}{total > 0 ? ` (${total})` : ""}
+                    </option>
+                  );
+                })}
               </select>
             </p>
           )}

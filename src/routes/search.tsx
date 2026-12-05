@@ -16,6 +16,7 @@ export function SearchPage() {
   const [scope, setScope] = useState<SearchScope>(initialQuery.scope);
   const [sort, setSort] = useState<SearchSort>(initialQuery.sort);
   const [tagFilter, setTagFilter] = useState(initialQuery.tags[0] ?? "");
+  const [sectionFilter, setSectionFilter] = useState("");
   const [recent, setRecent] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("waymark-recent-searches") ?? "[]"); } catch { return []; }
   });
@@ -75,16 +76,21 @@ export function SearchPage() {
   const results = searchResults;
 
   // Group results by type so mixed searches stay scannable.
+  const filteredResults = useMemo(() => {
+    if (!sectionFilter) return results;
+    return results.filter((r) => TYPE_SECTION[r.type] === sectionFilter);
+  }, [results, sectionFilter]);
+
   const grouped = useMemo(() => {
     const order: SearchResult["type"][] = ["link", "task", "note", "reminder", "tool", "doc"];
     const buckets = new Map<SearchResult["type"], SearchResult[]>();
-    for (const r of results) {
+    for (const r of filteredResults) {
       const list = buckets.get(r.type) ?? [];
       list.push(r);
       buckets.set(r.type, list);
     }
     return order.filter((t) => buckets.has(t)).map((t) => ({ type: t, items: buckets.get(t)! }));
-  }, [results]);
+  }, [filteredResults]);
 
   const highlight = (text: string) => {
     const term = q.trim();
@@ -114,15 +120,16 @@ export function SearchPage() {
           <div className="flex flex-wrap gap-2">
             <Select className="w-auto" value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }, { value: "docs", label: "Documents" }]} />
             <Select className="w-auto" value={tagFilter} onChange={setTagFilter} options={[{ value: "", label: "All tags" }, ...tags.map((t) => ({ value: t.name, label: t.name }))]} />
+            <Select className="w-auto" value={sectionFilter} onChange={setSectionFilter} options={[{ value: "", label: "All sections" }, { value: "capture", label: "Capture" }, { value: "plan", label: "Plan" }, { value: "write", label: "Write" }]} />
             <Select className="w-auto" value={sort} onChange={setSort} options={[{ value: "relevance", label: "Relevance" }, { value: "date-desc", label: "Recently updated" }, { value: "date-asc", label: "Oldest" }, { value: "due-date-asc", label: "Due soon" }, { value: "favorited", label: "Favorited" }]} />
             <button className={btnPrimary} onClick={handleSearch}><Search className="h-3.5 w-3.5" />Search</button>
           </div>
         </div>
       </PageHeader>
-      {results.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} hue="curate" />}
-      {results.length > 0 && (
+      {filteredResults.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} hue="curate" />}
+      {filteredResults.length > 0 && (
         <>
-          <p className="text-xs text-muted-foreground">{results.length} result{results.length !== 1 ? "s" : ""}</p>
+          <p className="text-xs text-muted-foreground">{filteredResults.length} result{filteredResults.length !== 1 ? "s" : ""}</p>
           <div className="space-y-4">{grouped.map((g) => (
             <section key={g.type}>
               <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{TYPE_META[g.type].icon}<span>{TYPE_META[g.type].label}</span><span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] normal-case">{g.items.length}</span></h2>
