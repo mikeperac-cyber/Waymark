@@ -109,11 +109,14 @@ export function ToolPage() {
             </Button>
             <Button
               title={tool.archivedAt ? "Restore tool" : "Archive tool"}
-              onClick={() =>
-                tool.archivedAt
-                  ? useStore.getState().restoreItem("tool", toolId)
-                  : (archiveItem("tool", toolId), undoToast("Archived tool", () => useStore.getState().undo()))
+              onClick={() => {
+              if (tool.archivedAt) {
+                useStore.getState().restoreItem("tool", toolId);
+              } else {
+                archiveItem("tool", toolId);
+                undoToast("Archived tool", () => useStore.getState().undo());
               }
+            }}
             >
               <Archive size={14} />
               {tool.archivedAt ? "Restore" : "Archive"}
