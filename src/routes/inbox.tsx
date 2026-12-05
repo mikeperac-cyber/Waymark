@@ -1,7 +1,6 @@
 import { useStore } from "@/lib/store";
 import { PageHeader, Button, EmptyState } from "@/components/common";
 import { Link } from "@tanstack/react-router";
-import { cn } from "@/lib/utils";
 
 export function InboxPage() {
   const data = useStore((s) => s.data);

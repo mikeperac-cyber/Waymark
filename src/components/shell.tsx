@@ -233,7 +233,7 @@ function NavItem({
       >
         <span className="nav-icon relative flex shrink-0 items-center">
           {NAV_ICON[to]}
-          {collapsed && typeof urgent === "number" && urgent > 0 && (
+          {collapsed && (urgent ?? 0) > 0 && (
             <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true" />
           )}
         </span>
@@ -1347,10 +1347,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const onboarded = useStore((s) => s.data.onboarded);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [zen, setZen] = useState(false);
-  useEffect(() => {
-    if (zen) document.documentElement.dataset["zen"] = "true";
-    else delete document.documentElement.dataset["zen"];
-  }, [zen]);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);

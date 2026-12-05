@@ -126,7 +126,10 @@ export function SearchPage() {
           </div>
         </div>
       </PageHeader>
-      {filteredResults.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} hue="curate" />}
+      {results.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} hue="curate" />}
+      {results.length > 0 && filteredResults.length === 0 && (
+        <p className="text-sm text-muted-foreground">No results in this section.</p>
+      )}
       {filteredResults.length > 0 && (
         <>
           <p className="text-xs text-muted-foreground">{filteredResults.length} result{filteredResults.length !== 1 ? "s" : ""}</p>

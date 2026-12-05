@@ -20,40 +20,27 @@ export function SectionPage() {
     }
   })();
 
-  // Actionable items for this section.
-  const actionItems: { id: string; label: string; to: string }[] = [];
-  if (section?.id === "capture") {
-    for (const l of data.links) {
-      if (!l.archivedAt && l.status === "inbox") actionItems.push({ id: l.id, label: l.title, to: "/links" });
-      if (actionItems.length >= 5) break;
-    }
-    for (const t of data.tools) {
-      if (!t.archivedAt && t.status === "idea") actionItems.push({ id: t.id, label: t.name, to: "/tools" });
-      if (actionItems.length >= 5) break;
-    }
-  } else if (section?.id === "plan") {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    for (const t of data.tasks) {
-      if (!t.archivedAt && t.status !== "done" && t.dueDate && t.dueDate <= todayStr) actionItems.push({ id: t.id, label: t.title, to: "/tasks" });
-      if (actionItems.length >= 5) break;
-    }
-    for (const r of data.reminders) {
-      if (!r.archivedAt && !r.done && r.remindAt.slice(0, 10) <= todayStr) actionItems.push({ id: r.id, label: r.title, to: "/reminders" });
-      if (actionItems.length >= 5) break;
-    }
-  } else if (section?.id === "write") {
-    for (const n of [...data.notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5)) {
-      if (!n.archivedAt) actionItems.push({ id: n.id, label: n.title, to: "/notes" });
-    }
-  }
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const actionItems: { id: string; label: string; to: string }[] =
+    section?.id === "capture"
+      ? [
+          ...data.links.filter((l) => !l.archivedAt && l.status === "inbox").slice(0, 5).map((l) => ({ id: l.id, label: l.title, to: "/links" })),
+          ...data.tools.filter((t) => !t.archivedAt && t.status === "idea").slice(0, 5).map((t) => ({ id: t.id, label: t.name, to: "/tools" })),
+        ].slice(0, 5)
+      : section?.id === "plan"
+        ? [
+            ...data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate <= todayStr).slice(0, 5).map((t) => ({ id: t.id, label: t.title, to: "/tasks" })),
+            ...data.reminders.filter((r) => !r.archivedAt && !r.done && r.remindAt.slice(0, 10) <= todayStr).slice(0, 5).map((r) => ({ id: r.id, label: r.title, to: "/reminders" })),
+          ].slice(0, 5)
+        : section?.id === "write"
+          ? [...data.notes].filter((n) => !n.archivedAt).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5).map((n) => ({ id: n.id, label: n.title, to: "/notes" }))
+          : [];
 
   // Stale items for a light maintenance cue.
   const staleCount =
-    section?.id === "capture"
-      ? data.links.filter((l) => !l.archivedAt && l.status === "inbox").length
-      : section?.id === "plan"
-        ? data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < new Date().toISOString().slice(0, 10)).length
-        : 0;
+    section?.id === "plan"
+      ? data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < todayStr).length
+      : 0;
 
   if (!section) {
     return (
@@ -121,17 +108,6 @@ export function SectionPage() {
               }}
             >
               Archive overdue
-            </Button>
-          )}
-          {section?.id === "capture" && (
-            <Button
-              variant="ghost"
-              onClick={() => {
-                const ids = data.links.filter((l) => !l.archivedAt && l.status === "inbox").map((l) => l.id);
-                if (ids.length) useStore.getState().updateLinks(ids, { status: "active" });
-              }}
-            >
-              Activate inbox links
             </Button>
           )}
         </div>
