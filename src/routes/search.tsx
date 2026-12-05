@@ -17,6 +17,7 @@ export function SearchPage() {
   const [sort, setSort] = useState<SearchSort>(initialQuery.sort);
   const [tagFilter, setTagFilter] = useState(initialQuery.tags[0] ?? "");
   const [sectionFilter, setSectionFilter] = useState("");
+  const [groupBy, setGroupBy] = useState<"type" | "section">("type");
   const [recent, setRecent] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem("waymark-recent-searches") ?? "[]"); } catch { return []; }
   });
@@ -82,6 +83,24 @@ export function SearchPage() {
   }, [results, sectionFilter]);
 
   const grouped = useMemo(() => {
+    if (groupBy === "section") {
+      const order: Array<"capture" | "plan" | "write"> = ["capture", "plan", "write"];
+      const buckets = new Map<string, SearchResult[]>();
+      for (const r of filteredResults) {
+        const s = TYPE_SECTION[r.type];
+        const list = buckets.get(s) ?? [];
+        list.push(r);
+        buckets.set(s, list);
+      }
+      return order
+        .filter((s) => buckets.has(s))
+        .map((s) => ({
+          id: `section:${s}`,
+          label: s.charAt(0).toUpperCase() + s.slice(1),
+          icon: <span className="h-1.5 w-1.5 rounded-full" style={{ background: `var(--section-${s})` }} aria-hidden="true" />,
+          items: buckets.get(s)!,
+        }));
+    }
     const order: SearchResult["type"][] = ["link", "task", "note", "reminder", "tool", "doc"];
     const buckets = new Map<SearchResult["type"], SearchResult[]>();
     for (const r of filteredResults) {
@@ -89,8 +108,15 @@ export function SearchPage() {
       list.push(r);
       buckets.set(r.type, list);
     }
-    return order.filter((t) => buckets.has(t)).map((t) => ({ type: t, items: buckets.get(t)! }));
-  }, [filteredResults]);
+    return order
+      .filter((t) => buckets.has(t))
+      .map((t) => ({
+        id: `type:${t}`,
+        label: TYPE_META[t].label,
+        icon: TYPE_META[t].icon,
+        items: buckets.get(t)!,
+      }));
+  }, [filteredResults, groupBy]);
 
   const highlight = (text: string) => {
     const term = q.trim();
@@ -121,6 +147,7 @@ export function SearchPage() {
             <Select className="w-auto" value={scope} onChange={setScope} options={[{ value: "all", label: "All types" }, { value: "links", label: "Links" }, { value: "tasks", label: "Tasks" }, { value: "notes", label: "Notes" }, { value: "reminders", label: "Reminders" }, { value: "tools", label: "Tools" }, { value: "docs", label: "Documents" }]} />
             <Select className="w-auto" value={tagFilter} onChange={setTagFilter} options={[{ value: "", label: "All tags" }, ...tags.map((t) => ({ value: t.name, label: t.name }))]} />
             <Select className="w-auto" value={sectionFilter} onChange={setSectionFilter} options={[{ value: "", label: "All sections" }, { value: "capture", label: "Capture" }, { value: "plan", label: "Plan" }, { value: "write", label: "Write" }]} />
+            <Select className="w-auto" value={groupBy} onChange={setGroupBy} options={[{ value: "type", label: "Group by type" }, { value: "section", label: "Group by section" }]} />
             <Select className="w-auto" value={sort} onChange={setSort} options={[{ value: "relevance", label: "Relevance" }, { value: "date-desc", label: "Recently updated" }, { value: "date-asc", label: "Oldest" }, { value: "due-date-asc", label: "Due soon" }, { value: "favorited", label: "Favorited" }]} />
             <button className={btnPrimary} onClick={handleSearch}><Search className="h-3.5 w-3.5" />Search</button>
           </div>
@@ -134,8 +161,8 @@ export function SearchPage() {
         <>
           <p className="text-xs text-muted-foreground">{filteredResults.length} result{filteredResults.length !== 1 ? "s" : ""}</p>
           <div className="space-y-4">{grouped.map((g) => (
-            <section key={g.type}>
-              <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{TYPE_META[g.type].icon}<span>{TYPE_META[g.type].label}</span><span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] normal-case">{g.items.length}</span></h2>
+            <section key={g.id}>
+              <h2 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{g.icon}<span>{g.label}</span><span className="rounded-full bg-muted px-1.5 py-0.5 font-mono text-[10px] normal-case">{g.items.length}</span></h2>
               <ul className="divide-y divide-border">{g.items.map((r) => <ResultRow key={r.id} result={r} active={results[selected] === r} highlight={highlight} />)}</ul>
             </section>
           ))}</div>
