@@ -43,6 +43,11 @@ export function SectionPage() {
       ? data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < todayStr).length
       : 0;
 
+  const oldInboxLinks =
+    section?.id === "capture"
+      ? data.links.filter((l) => !l.archivedAt && l.status === "inbox" && Date.now() - Date.parse(l.createdAt) > 7 * 86400000)
+      : [];
+
   if (!section) {
     return (
       <div className="text-sm text-muted-foreground">Unknown section.</div>
@@ -117,13 +122,13 @@ export function SectionPage() {
         </div>
       )}
 
-      {section?.id === "capture" && data.links.filter((l) => !l.archivedAt && l.status === "inbox" && Date.now() - Date.parse(l.createdAt) > 7 * 86400000).length > 0 && (
+      {oldInboxLinks.length > 0 && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-dashed border-border p-3 text-sm text-muted-foreground">
           <span>Old inbox links need triage.</span>
           <Button
             variant="ghost"
             onClick={() => {
-              const ids = data.links.filter((l) => !l.archivedAt && l.status === "inbox" && Date.now() - Date.parse(l.createdAt) > 7 * 86400000).map((l) => l.id);
+              const ids = oldInboxLinks.map((l) => l.id);
               if (ids.length) {
                 useStore.getState().updateLinks(ids, { status: "active" });
                 toast("Activated old inbox links", { action: { label: "Undo", onClick: () => useStore.getState().undo() } });

@@ -94,7 +94,7 @@ export function SearchPage() {
             icon: <span className="h-1.5 w-1.5 rounded-full" style={{ background: `var(--section-${s})` }} aria-hidden="true" />,
           }))
         : groupBy === "tag"
-          ? Array.from(new Set(filteredResults.flatMap((r) => (r.tags?.length ? r.tags : ["Untagged"])))).map((t) => ({
+          ? Array.from(new Set(filteredResults.map((r) => (r.tags?.length ? r.tags[0]! : "Untagged")))).map((t) => ({
               key: t,
               label: t,
               icon: <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />,
@@ -221,11 +221,11 @@ function ResultRow({ result, active, highlight }: { result: SearchResult; active
       return;
     }
     if (result.type === "doc") {
-      void navigate({ to: "/docs", hash: result.id });
+      void navigate({ to: "/docs" });
       return;
     }
     const to = result.type === "task" ? "/tasks" : result.type === "note" ? "/notes" : "/reminders";
-    void navigate({ to, hash: result.id });
+    void navigate({ to });
   };
   return (
     <li className="list-none flex items-start gap-2">
@@ -243,12 +243,11 @@ function ResultRow({ result, active, highlight }: { result: SearchResult; active
         {result.tags?.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{result.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span>}
         {result.dueDate && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">Due: {result.dueDate}</span>}
         {result.favorite && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Favorited</span>}
-        {(result.favorite || result.pinned) && <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">Boosted in results</span>}
         {result.pinned && <span className="mt-0.5 flex items-center gap-1 text-[10px] font-medium text-primary"><Star className="h-3 w-3" /> Pinned</span>}
       </span>
       </button>
       <div className="flex shrink-0 flex-col gap-1 pt-3">
-        <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" onClick={() => useStore.getState().archiveItem(result.type, result.id)}>Archive</button>
+        <button type="button" className="text-[10px] text-muted-foreground hover:text-destructive" onClick={() => { useStore.getState().archiveItem(result.type, result.id); useStore.getState().runSearch(); }}>Archive</button>
       </div>
     </li>
   );

@@ -1,5 +1,6 @@
 import type { SearchQuery, SearchResult, WorkspaceData } from "./types";
 import { COLLECTION } from "./types";
+import { loadRecentItems } from "./recent-items";
 
 export function emptySearchQuery(): SearchQuery {
   return {
@@ -163,11 +164,7 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
   // Apply scope filter (scope values are plural collection names)
   const scoped = scope === "all" ? tagFiltered : tagFiltered.filter((r) => COLLECTION[r.type] === scope);
 
-  let recentIds: Set<string> = new Set();
-  try {
-    const raw = localStorage.getItem("waymark.recentItems.v1");
-    if (raw) recentIds = new Set(JSON.parse(raw).map((x: { type: string; id: string }) => `${x.type}:${x.id}`));
-  } catch {}
+  const recentIds = new Set(loadRecentItems().map((x) => `${x.type}:${x.id}`));
 
   const boost = (r: SearchResult) =>
     (r.favorite ? 12 : 0) + (r.pinned ? 12 : 0) + (recentIds.has(`${r.type}:${r.id}`) ? 6 : 0);

@@ -284,6 +284,15 @@ function NavItem({
   );
 }
 
+const RECENT_ROUTE: Record<string, string> = {
+  tool: "/tools/$toolId",
+  task: "/tasks",
+  note: "/notes",
+  reminder: "/reminders",
+  doc: "/docs",
+  link: "/links",
+};
+
 function Sidebar({
   onSearch,
   onQuickAdd,
@@ -472,14 +481,6 @@ function Sidebar({
   };
   const primaryKind: DialogKind = PRIMARY_BY_SECTION[sectionForPath(pathname).id] ?? "task";
   const primaryMeta = quickAdd.find((q) => q.kind === primaryKind) ?? quickAdd[0]!;
-  // Recently visited routes, for quick return. Re-read on navigation.
-  const recents = useMemo<string[]>(() => {
-    try {
-      return (JSON.parse(localStorage.getItem("waymark.nav.recents") ?? "[]") as string[]).filter((p) => p !== pathname);
-    } catch {
-      return [];
-    }
-  }, [pathname]);
   const isActive = (to: string, exact?: boolean) =>
     exact ? pathname === to : pathname === to || pathname.startsWith(to.endsWith("/") ? to : `${to}/`);
 
@@ -708,32 +709,6 @@ function Sidebar({
             </div>
           </div>
         )}
-        {!collapsed && recents.length > 0 && (
-          <div className="mb-3">
-            <div className="nav-section" style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}>
-              <span className="nav-section-dot" />
-              Recent
-            </div>
-            <div className="space-y-px">
-              {recents.map((r) => {
-                const route = ALL_ROUTES.find((x) => x.to === r);
-                if (!route) return null;
-                const section = SECTIONS.find((s) => s.routes.some((x) => x.to === r));
-                return (
-                  <Link
-                    key={r}
-                    to={r}
-                    className="nav-item w-full"
-                    style={{ "--nav-hue": section?.railHue ?? "var(--sidebar-muted)" } as CSSProperties}
-                  >
-                    <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[r]}</span>
-                    <span className="min-w-0 flex-1 truncate text-left">{route.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        )}
         {!collapsed && recentItems.length > 0 && (
           <div className="mb-3">
             <div className="nav-section" style={{ "--nav-hue": "var(--section-write-railed)" } as CSSProperties}>
@@ -742,26 +717,13 @@ function Sidebar({
             </div>
             <div className="space-y-px">
               {recentItems.slice(0, 5).map((item: RecentItem) => {
-                const to =
-                  item.type === "tool"
-                    ? "/tools/$toolId"
-                    : item.type === "task"
-                      ? "/tasks"
-                      : item.type === "note"
-                        ? "/notes"
-                        : item.type === "reminder"
-                          ? "/reminders"
-                          : item.type === "doc"
-                            ? "/docs"
-                            : "/links";
+                const to = RECENT_ROUTE[item.type] ?? "/links";
                 const params = item.type === "tool" ? { toolId: item.id } : undefined;
-                const hash = item.type === "tool" ? undefined : item.id;
                 return (
                   <Link
                     key={`${item.type}:${item.id}`}
                     to={to}
                     params={params}
-                    {...(hash ? { hash } : {})}
                     className="nav-item w-full"
                     style={{ "--nav-hue": "var(--section-write-railed)" } as CSSProperties}
                   >
