@@ -51,6 +51,7 @@ const SavedViewsPage = lazy(() =>
 const CalendarPage = lazy(() => import("@/routes/calendar").then((m) => ({ default: m.CalendarPage })));
 const HabitsPage = lazy(() => import("@/routes/habits").then((m) => ({ default: m.HabitsPage })));
 const AIPage = lazy(() => import("@/routes/ai").then((m) => ({ default: m.AIPage })));
+const SectionPage = lazy(() => import("@/routes/section.$sectionId").then((m) => ({ default: m.SectionPage })));
 
 
 const root = createRootRoute({
@@ -199,6 +200,12 @@ export const routeTree = root.addChildren([
     path: "ai",
     component: AIPage,
     head: () => pageHead("AI Studio", "Ten premium AI features on your own provider key."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "section/$sectionId",
+    component: SectionPage,
+    head: () => pageHead("Section", "Your personal Waymark workspace."),
   }),
   toolsLayout.addChildren([
     createRoute({
