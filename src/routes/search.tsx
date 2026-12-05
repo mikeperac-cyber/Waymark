@@ -119,7 +119,7 @@ export function SearchPage() {
           </div>
         </div>
       </PageHeader>
-      {results.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} />}
+      {results.length === 0 && q.trim().length > 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="No results" body={`No items found matching "${q.trim()}".`} hue="curate" />}
       {results.length > 0 && (
         <>
           <p className="text-xs text-muted-foreground">{results.length} result{results.length !== 1 ? "s" : ""}</p>
@@ -141,7 +141,7 @@ export function SearchPage() {
           </div>
         </div>
       )}
-      {results.length === 0 && q.trim().length === 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="Search Waymark" body="Search across your links, tasks, notes, reminders, tools, and documents." />}
+      {results.length === 0 && q.trim().length === 0 && <EmptyState icon={<Search className="h-8 w-8 text-muted-foreground" />} title="Search Waymark" body="Search across your links, tasks, notes, reminders, tools, and documents." hue="curate" />}
     </div>
   );
 }
@@ -175,6 +175,7 @@ function ResultRow({ result, active, highlight }: { result: SearchResult; active
         className={cn("group flex w-full items-start gap-3 p-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", active && "bg-muted/60")}
         onClick={open}
       >
+      <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: `var(--section-${TYPE_SECTION[result.type]})` }} aria-hidden="true" />
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-signal-soft text-signal">{TYPE_META[result.type].icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium group-hover:text-primary">{highlight ? highlight(result.title) : result.title}</span>
@@ -189,6 +190,15 @@ function ResultRow({ result, active, highlight }: { result: SearchResult; active
     </li>
   );
 }
+
+const TYPE_SECTION: Record<SearchResult["type"], "capture" | "plan" | "write"> = {
+  link: "capture",
+  tool: "capture",
+  task: "plan",
+  reminder: "plan",
+  note: "write",
+  doc: "write",
+};
 
 const TYPE_META: Record<SearchResult["type"], { label: string; icon: ReactNode }> = {
   link: { label: "Links", icon: <Bookmark className="h-3.5 w-3.5" /> },

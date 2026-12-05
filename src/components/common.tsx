@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode, type ButtonHTMLAttributes } from "react";
-import { useRouterState } from "@tanstack/react-router";
+import { useRouterState, useNavigate } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Plus, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
-import { ALL_ROUTES, sectionForPath } from "@/lib/sections";
+import { ALL_ROUTES, SECTIONS, sectionForPath } from "@/lib/sections";
 import type { LinkStatus, ToolStatus, Priority, TaskStatus } from "@/lib/types";
 import { LINK_STATUSES, TOOL_STATUSES, PRIORITIES, TASK_STATUSES } from "@/lib/types";
 
@@ -336,6 +336,7 @@ export function PageHeader({
   /** Skip the section label — for a header nested inside another page. */
   plain?: boolean;
 }) {
+  const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const clean = pathname.replace(/\/+$/, "") || "/";
   // `/search` and the detail routes outside the registry must not be mislabelled
@@ -357,7 +358,20 @@ export function PageHeader({
                 style={{ background: section.hue }}
                 aria-hidden="true"
               />
-              {section.label}
+              <select
+                aria-label="Jump to section"
+                className="bg-transparent text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground outline-none"
+                value={section.id}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (next === section.id) return;
+                  void navigate({ to: "/section/$sectionId", params: { sectionId: next } });
+                }}
+              >
+                {SECTIONS.map((s) => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
             </p>
           )}
           <div className="flex items-baseline gap-2.5">
@@ -496,7 +510,11 @@ export function EmptyState({
       <h3 className="font-display text-base font-semibold tracking-[-0.01em]">{title}</h3>
       {body && <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted-foreground">{body}</p>}
       {actionLabel && onAction && (
-        <button className={cn(btnPrimary, "mt-4")} onClick={onAction}>
+        <button
+          className={cn(btnPrimary, "mt-4")}
+          style={hue ? { background: `var(--section-${hue})`, color: "var(--primary-foreground)" } : undefined}
+          onClick={onAction}
+        >
           <Plus className="h-4 w-4" />
           {actionLabel}
         </button>

@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "@tanstack/react-router";
-import { PageHeader } from "@/components/common";
+import { PageHeader, EmptyState, Button } from "@/components/common";
 import { SECTIONS, sectionForPath } from "@/lib/sections";
 import { NAV_ICON } from "@/components/shell";
 import { useStore } from "@/lib/store";
@@ -73,6 +73,18 @@ export function SectionPage() {
           {section.hint}
         </span>
       </div>
+      {Object.values(counts).every((c) => c === 0) && (
+        <EmptyState
+          icon={<span className="h-2 w-2 rounded-full" style={{ background: section.hue }} />}
+          title={`Nothing in ${section.label} yet`}
+          body={`Start with ${section.routes[0]?.label ?? "a page"} — it takes one click.`}
+          actionLabel={`Open ${section.routes[0]?.label ?? "first page"}`}
+          onAction={() => void navigate({ to: section.routes[0]?.to ?? "/" })}
+          hue={
+            (section.id === "capture" ? "capture" : section.id === "curate" ? "curate" : section.id === "plan" || section.id === "focus" ? "plan" : "write") as "capture" | "plan" | "write" | "curate" | "system"
+          }
+        />
+      )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {section.routes.map((route) => (
           <button
