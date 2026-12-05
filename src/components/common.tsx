@@ -3,6 +3,7 @@ import { useRouterState, useNavigate } from "@tanstack/react-router";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X, Plus, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { ALL_ROUTES, SECTIONS, sectionForPath } from "@/lib/sections";
 import { workspaceCounts } from "@/lib/workspace-counts";
@@ -532,6 +533,63 @@ export function EmptyState({
 }
 
 /* ---------- Search input with debounce ---------- */
+
+export function LoadingState({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div className="flex items-center justify-center py-12 text-sm text-muted-foreground" role="status" aria-live="polite">
+      {label}
+    </div>
+  );
+}
+
+export function ErrorState({
+  title = "Something went wrong",
+  body,
+  onRetry,
+}: {
+  title?: string;
+  body?: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-destructive/30 bg-destructive/5 px-6 py-12 text-center">
+      <h3 className="font-display text-base font-semibold text-destructive">{title}</h3>
+      {body && <p className="max-w-sm text-sm text-muted-foreground">{body}</p>}
+      {onRetry && (
+        <button type="button" className={btnSecondary} onClick={onRetry}>
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function FieldError({ children }: { children?: ReactNode }) {
+  if (!children) return null;
+  return <p className="mt-1 text-xs text-destructive">{children}</p>;
+}
+
+export function SaveStatus({ status }: { status: "idle" | "saving" | "saved" | "error" }) {
+  const label =
+    status === "saving" ? "Saving…" : status === "saved" ? "Saved" : status === "error" ? "Save failed" : "";
+  if (!label) return null;
+  return (
+    <span
+      className={cn(
+        "text-xs",
+        status === "error" ? "text-destructive" : "text-muted-foreground",
+      )}
+      role="status"
+      aria-live="polite"
+    >
+      {label}
+    </span>
+  );
+}
+
+export function undoToast(message: string, onUndo: () => void) {
+  toast(message, { action: { label: "Undo", onClick: onUndo } });
+}
 
 export function useDebounced<T>(value: T, ms = 150): T {
   const [v, setV] = useState(value);

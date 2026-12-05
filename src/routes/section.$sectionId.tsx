@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "@tanstack/react-router";
-import { PageHeader, EmptyState, Button } from "@/components/common";
+import { PageHeader, EmptyState, Button, undoToast } from "@/components/common";
 import { toast } from "sonner";
 import { SECTIONS, sectionForPath } from "@/lib/sections";
 import { NAV_ICON } from "@/components/shell";
@@ -112,7 +112,7 @@ export function SectionPage() {
                 const ids = data.tasks.filter((t) => !t.archivedAt && t.status !== "done" && !!t.dueDate && t.dueDate < todayStr).map((t) => t.id);
                 if (ids.length) {
                   useStore.getState().archiveItems("task", ids);
-                  toast("Archived overdue tasks", { action: { label: "Undo", onClick: () => useStore.getState().undo() } });
+                  undoToast("Archived overdue tasks", () => useStore.getState().undo());
                 }
               }}
             >
@@ -131,7 +131,7 @@ export function SectionPage() {
               const ids = oldInboxLinks.map((l) => l.id);
               if (ids.length) {
                 useStore.getState().updateLinks(ids, { status: "active" });
-                toast("Activated old inbox links", { action: { label: "Undo", onClick: () => useStore.getState().undo() } });
+                undoToast("Activated old inbox links", () => useStore.getState().undo());
               }
             }}
           >

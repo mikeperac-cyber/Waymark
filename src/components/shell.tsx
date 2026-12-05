@@ -49,6 +49,7 @@ import {
   ShieldCheck,
   RotateCcw,
   Sparkles,
+  Rows3,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { SECTIONS, sectionForPath, ALL_ROUTES } from "@/lib/sections";
@@ -316,6 +317,20 @@ function Sidebar({
     s.focusSession?.status === "running" || s.focusSession?.status === "paused" ? 1 : 0,
   );
   const [addOpen, setAddOpen] = useState(false);
+  const [compactNav, setCompactNav] = useState(() => {
+    try {
+      return localStorage.getItem("waymark.sidebarDensity") === "compact";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem("waymark.sidebarDensity", compactNav ? "compact" : "comfortable");
+    } catch {
+      // ignore
+    }
+  }, [compactNav]);
   const navigate = useNavigate();
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const pinnedViews = useSavedViews().filter((v) => v.pinned);
@@ -604,7 +619,7 @@ function Sidebar({
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("a")) onNavigate?.();
         }}
-        className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+        className={cn("min-h-0 flex-1 overflow-y-auto px-3 pb-3", compactNav && "sidebar-compact")}
         aria-label="Primary navigation"
         onKeyDown={(e) => {
           const items = Array.from(
@@ -776,6 +791,17 @@ function Sidebar({
             AI: {useStore.getState().data.settings.ai?.enabled ? useStore.getState().data.settings.ai.providerId : "off"}
             {" · "}Last backup: {(() => { try { return localStorage.getItem("waymark.lastBackup") ?? "never"; } catch { return "never"; } })()}
           </p>
+          <button
+            onClick={() => setCompactNav((v) => !v)}
+            className="nav-item w-full"
+            title="Toggle sidebar density"
+            aria-pressed={compactNav}
+          >
+            <span className="nav-icon flex shrink-0 items-center">
+              <Rows3 className="h-4 w-4" />
+            </span>
+            <span className="flex-1 text-left">{compactNav ? "Comfortable spacing" : "Compact spacing"}</span>
+          </button>
           <button
             onClick={() => onToggleZen?.()}
             className="nav-item w-full"
