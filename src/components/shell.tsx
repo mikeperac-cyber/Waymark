@@ -385,31 +385,6 @@ function Sidebar({
   const widthRef = useRef(sidebarWidth);
   useEffect(() => { widthRef.current = sidebarWidth; }, [sidebarWidth]);
 
-  // Custom user-defined groups.
-  const [customGroups, setCustomGroups] = useState<{ id: string; name: string; routes: string[] }[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("waymark.customGroups") ?? "[]");
-    } catch {
-      return [];
-    }
-  });
-  const createCustomGroup = () => {
-    const name = window.prompt("Name for the new group?");
-    if (!name) return;
-    const raw = window.prompt("Routes to include (comma-separated paths, e.g. /tasks,/notes)?");
-    const routes = (raw ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter((s) => ALL_ROUTES.some((r) => r.to === s));
-    setCustomGroups((prev) => {
-      const next = [...prev, { id: `cg-${Date.now()}`, name, routes }];
-      try {
-        localStorage.setItem("waymark.customGroups", JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-  };
-
   // Pinned nav routes.
   const [pinnedRoutes, setPinnedRoutes] = useState<string[]>(() => {
     try {
@@ -725,32 +700,6 @@ function Sidebar({
             </div>
           </div>
         )}
-        {!collapsed && customGroups.map((g) => (
-          <div key={g.id} className="mb-3">
-            <div className="nav-section" style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}>
-              <span className="nav-section-dot" />
-              {g.name}
-            </div>
-            <div className="space-y-px">
-              {g.routes.map((r) => {
-                const route = ALL_ROUTES.find((x) => x.to === r);
-                if (!route) return null;
-                const section = SECTIONS.find((s) => s.routes.some((x) => x.to === r));
-                return (
-                  <Link
-                    key={r}
-                    to={r}
-                    className="nav-item w-full"
-                    style={{ "--nav-hue": section?.railHue ?? "var(--sidebar-muted)" } as CSSProperties}
-                  >
-                    <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[r]}</span>
-                    <span className="min-w-0 flex-1 truncate text-left">{route.label}</span>
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
         {!collapsed && recents.length > 0 && (
           <div className="mb-3">
             <div className="nav-section" style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}>
@@ -814,17 +763,6 @@ function Sidebar({
             AI: {useStore.getState().data.settings.ai?.enabled ? useStore.getState().data.settings.ai.providerId : "off"}
             {" · "}Last backup: {(() => { try { return localStorage.getItem("waymark.lastBackup") ?? "never"; } catch { return "never"; } })()}
           </p>
-          <button
-            onClick={createCustomGroup}
-            className="nav-item w-full"
-            style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}
-            title="Create a custom sidebar group"
-          >
-            <span className="nav-icon flex shrink-0 items-center">
-              <Plus className="h-4 w-4" />
-            </span>
-            <span className="flex-1 text-left">New group</span>
-          </button>
           <button
             onClick={() => onToggleZen?.()}
             className="nav-item w-full"
