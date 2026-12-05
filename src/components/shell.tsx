@@ -65,6 +65,7 @@ import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
 import { useAutoBackup } from "@/hooks/use-auto-backup";
 import { useClipboardMonitor } from "@/hooks/use-clipboard-monitor";
 import { collectTags } from "@/lib/store";
+import { workspaceCounts } from "@/lib/workspace-counts";
 import { useSavedViews, recordViewUse } from "@/lib/saved-views";
 import logo from "@/assets/logo.png";
 
@@ -314,61 +315,18 @@ function Sidebar({
     [dupLinks, dupTools, dupNotes, dupDismissed],
   );
 
-  const tagCount = useMemo(() => collectTags(data).length, [data]);
-
   // One pass over the workspace, keyed by route, so every nav item can show a
   // live count without each one re-scanning the store.
   const counts = useMemo<Record<string, number>>(() => {
-    let archived = 0;
-    let links = 0;
-    let tools = 0;
-    let tasks = 0;
-    let reminders = 0;
-    let notes = 0;
-    let docs = 0;
-
-    for (const l of data.links) {
-      if (l.archivedAt) archived++;
-      else links++;
-    }
-    for (const t of data.tools) {
-      if (t.archivedAt) archived++;
-      else tools++;
-    }
-    for (const t of data.tasks) {
-      if (t.archivedAt) archived++;
-      else if (t.status !== "done") tasks++;
-    }
-    for (const r of data.reminders) {
-      if (r.archivedAt) archived++;
-      else if (!r.done) reminders++;
-    }
-    for (const n of data.notes) {
-      if (n.archivedAt) archived++;
-      else notes++;
-    }
-    for (const d of data.docs) {
-      if (d.archivedAt) archived++;
-      else docs++;
-    }
+    const base = workspaceCounts(data);
     return {
-      "/links": links,
-      "/tools": tools,
-      "/tasks": tasks,
-      "/board": tasks,
-      "/eisenhower": tasks,
-      "/dependencies": tasks,
-      "/reminders": reminders,
-      "/notes": notes,
-      "/docs": docs,
-      "/tags": tagCount,
+      ...base,
       "/match": dupCount,
-      "/archive": archived,
       // Only completed sessions are persisted, so the live one comes from the
       // store selector above; it reads 1 while a session runs or is paused.
       "/focus": activeFocus,
     };
-  }, [data, tagCount, dupCount, activeFocus]);
+  }, [data, dupCount, activeFocus]);
 
   const urgentCounts = useMemo<Record<string, number>>(() => {
     const todayStr = today();
@@ -917,17 +875,7 @@ function Palette({
   const tasks = data.tasks.filter((t) => !t.archivedAt && t.status !== "done").slice(0, 30);
   const notes = data.notes.filter((n) => !n.archivedAt).slice(0, 30);
 
-  const paletteRouteCounts = useMemo<Record<string, number>>(() => {
-    let archived = 0, l = 0, t = 0, tk = 0, r = 0, n = 0, d = 0;
-    for (const x of data.links) x.archivedAt ? archived++ : l++;
-    for (const x of data.tools) x.archivedAt ? archived++ : t++;
-    for (const x of data.tasks) { if (x.archivedAt) archived++; else if (x.status !== "done") tk++; }
-    for (const x of data.reminders) { if (x.archivedAt) archived++; else if (!x.done) r++; }
-    for (const x of data.notes) x.archivedAt ? archived++ : n++;
-    for (const x of data.docs) x.archivedAt ? archived++ : d++;
-    const tagCount = collectTags(data).length;
-    return { "/links": l, "/tools": t, "/tasks": tk, "/board": tk, "/eisenhower": tk, "/dependencies": tk, "/reminders": r, "/notes": n, "/docs": d, "/tags": tagCount, "/archive": archived };
-  }, [data]);
+  const paletteRouteCounts = useMemo<Record<string, number>>(() => workspaceCounts(data), [data]);
 
   return (
     <div

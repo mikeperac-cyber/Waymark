@@ -3,6 +3,7 @@ import { PageHeader, EmptyState, Button } from "@/components/common";
 import { SECTIONS, sectionForPath } from "@/lib/sections";
 import { NAV_ICON } from "@/components/shell";
 import { useStore } from "@/lib/store";
+import { workspaceCounts } from "@/lib/workspace-counts";
 import { cn } from "@/lib/utils";
 
 export function SectionPage() {
@@ -19,37 +20,7 @@ export function SectionPage() {
 
   // Live counts per route, mirroring the sidebar.
   const counts: Record<string, number> = {};
-  let archived = 0;
-  let links = 0;
-  let tools = 0;
-  let tasks = 0;
-  let reminders = 0;
-  let notes = 0;
-  let docs = 0;
-  for (const l of data.links) (l.archivedAt ? archived++ : links++);
-  for (const t of data.tools) (t.archivedAt ? archived++ : tools++);
-  for (const t of data.tasks) {
-    if (t.archivedAt) archived++;
-    else if (t.status !== "done") tasks++;
-  }
-  for (const r of data.reminders) {
-    if (r.archivedAt) archived++;
-    else if (!r.done) reminders++;
-  }
-  for (const n of data.notes) (n.archivedAt ? archived++ : notes++);
-  for (const d of data.docs) (d.archivedAt ? archived++ : docs++);
-  const map: Record<string, number> = {
-    "/links": links,
-    "/tools": tools,
-    "/tasks": tasks,
-    "/board": tasks,
-    "/eisenhower": tasks,
-    "/dependencies": tasks,
-    "/reminders": reminders,
-    "/notes": notes,
-    "/docs": docs,
-    "/archive": archived,
-  };
+  const map = workspaceCounts(data);
   for (const r of section.routes) counts[r.to] = map[r.to] ?? 0;
 
   return (
