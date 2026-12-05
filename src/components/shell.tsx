@@ -231,7 +231,12 @@ function NavItem({
         data-active={active ? "true" : undefined}
         aria-current={active ? "page" : undefined}
       >
-        <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[to]}</span>
+        <span className="nav-icon relative flex shrink-0 items-center">
+          {NAV_ICON[to]}
+          {collapsed && typeof urgent === "number" && urgent > 0 && (
+            <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true" />
+          )}
+        </span>
         {!collapsed && (
           <>
             <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -283,12 +288,14 @@ function Sidebar({
   sidebarMode,
   zen,
   onToggleZen,
+  onNavigate,
 }: {
   onSearch: () => void;
   onQuickAdd: (k: DialogKind) => void;
   sidebarMode: "expanded" | "collapsed" | "hidden";
   zen?: boolean;
   onToggleZen?: () => void;
+  onNavigate?: () => void;
 }) {
   const data = useStore((s) => s.data);
   // Live focus session. Select the badge value, not the session object: the
@@ -378,6 +385,31 @@ function Sidebar({
   const widthRef = useRef(sidebarWidth);
   useEffect(() => { widthRef.current = sidebarWidth; }, [sidebarWidth]);
 
+  // Custom user-defined groups.
+  const [customGroups, setCustomGroups] = useState<{ id: string; name: string; routes: string[] }[]>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("waymark.customGroups") ?? "[]");
+    } catch {
+      return [];
+    }
+  });
+  const createCustomGroup = () => {
+    const name = window.prompt("Name for the new group?");
+    if (!name) return;
+    const raw = window.prompt("Routes to include (comma-separated paths, e.g. /tasks,/notes)?");
+    const routes = (raw ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => ALL_ROUTES.some((r) => r.to === s));
+    setCustomGroups((prev) => {
+      const next = [...prev, { id: `cg-${Date.now()}`, name, routes }];
+      try {
+        localStorage.setItem("waymark.customGroups", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
   // Pinned nav routes.
   const [pinnedRoutes, setPinnedRoutes] = useState<string[]>(() => {
     try {
@@ -406,6 +438,23 @@ function Sidebar({
     if (peekTimer.current) window.clearTimeout(peekTimer.current);
     peekTimer.current = window.setTimeout(() => setPeek(false), 160);
   };
+
+  const navRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    try {
+      const saved = Number(localStorage.getItem("waymark.nav.scroll"));
+      if (Number.isFinite(saved)) el.scrollTop = saved;
+    } catch {}
+    const onScroll = () => {
+      try {
+        localStorage.setItem("waymark.nav.scroll", String(el.scrollTop));
+      } catch {}
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
 
   // Folded nav groups are a per-viewer convenience; storage may be unavailable.
   const [folded, setFolded] = useState<Set<string>>(() => {
@@ -567,6 +616,10 @@ function Sidebar({
       )}
 
       <nav
+        ref={navRef as React.RefObject<HTMLElement>}
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest("a")) onNavigate?.();
+        }}
         className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
         aria-label="Primary navigation"
         onKeyDown={(e) => {
@@ -603,7 +656,7 @@ function Sidebar({
                     let target = `/section/${section.id}`;
                     try {
                       const stored = localStorage.getItem(`waymark.sectionLast.${section.id}`);
-                      if (stored && section.routes.some((r) => r.to === stored)) target = stored;
+                      if (stored) target = stored;
                     } catch {}
                     void navigate({ to: target });
                   }}
@@ -672,6 +725,32 @@ function Sidebar({
             </div>
           </div>
         )}
+        {!collapsed && customGroups.map((g) => (
+          <div key={g.id} className="mb-3">
+            <div className="nav-section" style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}>
+              <span className="nav-section-dot" />
+              {g.name}
+            </div>
+            <div className="space-y-px">
+              {g.routes.map((r) => {
+                const route = ALL_ROUTES.find((x) => x.to === r);
+                if (!route) return null;
+                const section = SECTIONS.find((s) => s.routes.some((x) => x.to === r));
+                return (
+                  <Link
+                    key={r}
+                    to={r}
+                    className="nav-item w-full"
+                    style={{ "--nav-hue": section?.railHue ?? "var(--sidebar-muted)" } as CSSProperties}
+                  >
+                    <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[r]}</span>
+                    <span className="min-w-0 flex-1 truncate text-left">{route.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        ))}
         {!collapsed && recents.length > 0 && (
           <div className="mb-3">
             <div className="nav-section" style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}>
@@ -735,6 +814,17 @@ function Sidebar({
             AI: {useStore.getState().data.settings.ai?.enabled ? useStore.getState().data.settings.ai.providerId : "off"}
             {" · "}Last backup: {(() => { try { return localStorage.getItem("waymark.lastBackup") ?? "never"; } catch { return "never"; } })()}
           </p>
+          <button
+            onClick={createCustomGroup}
+            className="nav-item w-full"
+            style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}
+            title="Create a custom sidebar group"
+          >
+            <span className="nav-icon flex shrink-0 items-center">
+              <Plus className="h-4 w-4" />
+            </span>
+            <span className="flex-1 text-left">New group</span>
+          </button>
           <button
             onClick={() => onToggleZen?.()}
             className="nav-item w-full"
@@ -1319,6 +1409,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const onboarded = useStore((s) => s.data.onboarded);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [zen, setZen] = useState(false);
+  useEffect(() => {
+    if (zen) document.documentElement.dataset["zen"] = "true";
+    else delete document.documentElement.dataset["zen"];
+  }, [zen]);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | undefined>();
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -1341,7 +1435,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       const next = [clean, ...prev.filter((p) => p !== clean)].slice(0, 5);
       localStorage.setItem(key, JSON.stringify(next));
       const sec = sectionForPath(clean);
-      if (sec && sec.id !== "overview" && sec.routes.some((r) => r.to === clean)) {
+      if (sec && sec.id !== "overview") {
         localStorage.setItem(`waymark.sectionLast.${sec.id}`, clean);
       }
     } catch {}
@@ -1387,6 +1481,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // an explicit expand on a small window is respected until the window grows.
   const [narrow, setNarrow] = useState(() => window.innerWidth < 900);
   const [forceExpanded, setForceExpanded] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   useEffect(() => {
     const check = () => setNarrow(window.innerWidth < 900);
     window.addEventListener("resize", check);
@@ -1394,10 +1489,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     if (!narrow) setForceExpanded(false);
+    if (!narrow) setDrawerOpen(false);
   }, [narrow]);
   const autoCollapsed = narrow && sidebarMode === "expanded" && !forceExpanded;
-  const effectiveSidebarMode = autoCollapsed ? "collapsed" : sidebarMode;
+  const effectiveSidebarMode = narrow ? "hidden" : (autoCollapsed ? "collapsed" : sidebarMode);
   const toggleSidebarMode = () => {
+    if (narrow) {
+      setDrawerOpen((v) => !v);
+      return;
+    }
     if (autoCollapsed) {
       setForceExpanded(true);
       return;
@@ -1521,7 +1621,22 @@ export function AppShell({ children }: { children: ReactNode }) {
           sidebarMode={effectiveSidebarMode}
           zen={zen}
           onToggleZen={() => setZen((v) => !v)}
+          onNavigate={() => setDrawerOpen(false)}
         />
+        {narrow && drawerOpen && (
+          <div className="fixed inset-0 z-40 bg-ink/40" onClick={() => setDrawerOpen(false)}>
+            <div className="h-full w-64" onClick={(e) => e.stopPropagation()}>
+              <Sidebar
+                onSearch={() => setPaletteOpen(true)}
+                onQuickAdd={setDialog}
+                sidebarMode="expanded"
+                zen={zen}
+                onToggleZen={() => setZen((v) => !v)}
+                onNavigate={() => setDrawerOpen(false)}
+              />
+            </div>
+          </div>
+        )}
         {zen && (
           <button
             type="button"
