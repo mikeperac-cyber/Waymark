@@ -51,6 +51,7 @@ const SavedViewsPage = lazy(() =>
 const CalendarPage = lazy(() => import("@/routes/calendar").then((m) => ({ default: m.CalendarPage })));
 const HabitsPage = lazy(() => import("@/routes/habits").then((m) => ({ default: m.HabitsPage })));
 const AIPage = lazy(() => import("@/routes/ai").then((m) => ({ default: m.AIPage })));
+const InboxPage = lazy(() => import("@/routes/inbox").then((m) => ({ default: m.InboxPage })));
 const SectionPage = lazy(() => import("@/routes/section.$sectionId").then((m) => ({ default: m.SectionPage })));
 
 
@@ -80,6 +81,12 @@ export const routeTree = root.addChildren([
     path: "/",
     component: Dashboard,
     head: () => pageHead("Dashboard", "Your personal Waymark workspace."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "inbox",
+    component: InboxPage,
+    head: () => pageHead("Inbox & Triage", "Everything captured but not yet sorted."),
   }),
   createRoute({
     getParentRoute: () => root,

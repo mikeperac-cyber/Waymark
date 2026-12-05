@@ -45,7 +45,10 @@ export const SECTIONS: Section[] = [
     hue: "var(--section-plan)",
     railHue: "var(--section-plan-railed)",
     purpose: "One screen that answers what needs you today.",
-    routes: [{ to: "/", label: "Dashboard", keywords: "home today overview inbox", exact: true }],
+    routes: [
+      { to: "/", label: "Dashboard", keywords: "home today overview inbox", exact: true },
+      { to: "/inbox", label: "Inbox & Triage", keywords: "triage sort capture unsorted backlog" },
+    ],
   },
   {
     id: "capture",
