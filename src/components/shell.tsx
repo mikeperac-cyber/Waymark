@@ -50,7 +50,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
-import { SECTIONS } from "@/lib/sections";
+import { SECTIONS, sectionForPath, ALL_ROUTES } from "@/lib/sections";
 import { findDuplicateLinks, findDuplicateTools, findDuplicateNotes } from "@/lib/matching";
 import { isElectron, bridge, openUrl } from "@/lib/platform";
 import { displayUrl } from "@/lib/url";
@@ -59,7 +59,7 @@ import { today, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { LinkDialog, ToolDialog, TaskDialog, NoteDialog, ReminderDialog, DocDialog } from "./dialogs";
 import { QuickCaptureOverlay } from "./quick-capture-overlay";
-import { btnPrimary, btnSecondary, useDebounced, Modal } from "./common";
+import { btnPrimary, btnSecondary, btnGhost, useDebounced, Modal } from "./common";
 import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
 import { useAutoBackup } from "@/hooks/use-auto-backup";
 import { useClipboardMonitor } from "@/hooks/use-clipboard-monitor";
@@ -71,10 +71,16 @@ type DialogKind = "link" | "tool" | "task" | "note" | "reminder" | "doc";
 
 /* ---------- Electron title bar ---------- */
 
-function TitleBar() {
+function TitleBar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const [maximized, setMaximized] = useState(false);
   const closeToTray = useStore((s) => s.data.settings.closeToTray);
   const sidebarMode = useStore((s) => s.data.settings.sidebarMode);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const sectionMatch = pathname.match(/^\/section\/([^/]+)/);
+  const sectionHue = (sectionMatch
+    ? (SECTIONS.find((s) => s.id === sectionMatch[1]) ?? sectionForPath(pathname.replace(/\/+$/, "") || "/"))
+    : sectionForPath(pathname.replace(/\/+$/, "") || "/")
+  ).railHue;
   const toggleSidebarMode = useStore((s) => s.toggleSidebarMode);
   const b = bridge();
 
@@ -104,7 +110,10 @@ function TitleBar() {
   const windowBtnHover = "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground";
 
   return (
-    <div className="flex h-10 shrink-0 select-none items-center justify-between border-b border-sidebar-border bg-sidebar pl-3 text-sidebar-foreground">
+    <div
+      className="flex h-10 shrink-0 select-none items-center justify-between border-b bg-sidebar pl-3 text-sidebar-foreground"
+      style={{ borderColor: sectionHue, borderBottomWidth: 2 }}
+    >
       <div className="app-drag flex h-full items-center gap-2 text-xs font-semibold tracking-wide">
         <img src={logo} alt="" className="h-4 w-4 rounded-sm" />
         Waymark
@@ -115,7 +124,7 @@ function TitleBar() {
       <div className="app-no-drag flex h-full items-stretch gap-1" role="toolbar" aria-label="Window controls">
         <button
           type="button"
-          onClick={() => toggleSidebarMode()}
+          onClick={() => onToggleSidebar()}
           className={`${windowBtn} ${windowBtnHover}`}
           title={sidebarLabels[sidebarMode]}
           aria-label={sidebarLabels[sidebarMode]}
@@ -157,7 +166,7 @@ function TitleBar() {
 /* ---------- Sidebar ---------- */
 
 /** Icons keyed by route. Kept literal so the nav can be driven by the registry. */
-const NAV_ICON: Record<string, ReactNode> = {
+export const NAV_ICON: Record<string, ReactNode> = {
   "/": <LayoutDashboard className="h-4 w-4" />,
   "/links": <Link2 className="h-4 w-4" />,
   "/tools": <Wrench className="h-4 w-4" />,
@@ -206,21 +215,34 @@ function NavItem({
   const active = exact ? clean === to : clean === to || clean.startsWith(to.endsWith("/") ? to : `${to}/`);
 
   return (
-    <Link
-      to={to}
-      style={{ "--nav-hue": hue } as CSSProperties}
-      className={cn("nav-item", collapsed ? "justify-center" : "")}
-      data-active={active ? "true" : undefined}
-      aria-current={active ? "page" : undefined}
-    >
-      <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[to]}</span>
-      {!collapsed && (
-        <>
-          <span className="min-w-0 flex-1 truncate">{label}</span>
-          {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
-        </>
+    <span className={cn("relative block", collapsed && "group")}>
+      <Link
+        to={to}
+        style={{ "--nav-hue": hue } as CSSProperties}
+        className={cn("nav-item", collapsed ? "justify-center" : "")}
+        data-active={active ? "true" : undefined}
+        aria-current={active ? "page" : undefined}
+      >
+        <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[to]}</span>
+        {!collapsed && (
+          <>
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+            {typeof count === "number" && count > 0 && <span className="nav-count">{count}</span>}
+          </>
+        )}
+      </Link>
+      {collapsed && (
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-sidebar-border bg-popover px-2 py-1 text-xs font-medium text-popover-foreground opacity-0 shadow-lift transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+        >
+          {label}
+          {typeof count === "number" && count > 0 && (
+            <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">{count}</span>
+          )}
+        </span>
       )}
-    </Link>
+    </span>
   );
 }
 
@@ -344,6 +366,29 @@ function Sidebar({
       return next;
     });
   const pathname = useRouterState({ select: (s) => s.location.pathname }).replace(/\/+$/, "") || "/";
+  // Context-aware primary action: the section you are in decides what "add"
+  // means, so the most common creation is one click away.
+  const PRIMARY_BY_SECTION: Record<string, DialogKind> = {
+    capture: "link",
+    plan: "task",
+    write: "note",
+    curate: "note",
+    focus: "task",
+    review: "task",
+    ai: "note",
+    overview: "task",
+    system: "task",
+  };
+  const primaryKind: DialogKind = PRIMARY_BY_SECTION[sectionForPath(pathname).id] ?? "task";
+  const primaryMeta = quickAdd.find((q) => q.kind === primaryKind) ?? quickAdd[0]!;
+  // Recently visited routes, for quick return. Re-read on navigation.
+  const recents = useMemo<string[]>(() => {
+    try {
+      return (JSON.parse(localStorage.getItem("waymark.nav.recents") ?? "[]") as string[]).filter((p) => p !== pathname);
+    } catch {
+      return [];
+    }
+  }, [pathname]);
   const isActive = (to: string, exact?: boolean) =>
     exact ? pathname === to : pathname === to || pathname.startsWith(to.endsWith("/") ? to : `${to}/`);
 
@@ -367,12 +412,20 @@ function Sidebar({
               so neither competes. The old layout stacked two full-width rows. */}
           <div className="relative flex items-stretch gap-1.5 px-3 pb-3">
         <button
-          onClick={() => setAddOpen((v) => !v)}
-          aria-expanded={addOpen}
+          onClick={() => onQuickAdd(primaryKind)}
           className="flex flex-1 items-center justify-center gap-1.5 rounded-md bg-sidebar-primary px-3 py-1.5 text-sm font-medium text-sidebar-primary-foreground transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
+          {primaryMeta.icon}
+          {primaryMeta.label}
+        </button>
+        <button
+          onClick={() => setAddOpen((v) => !v)}
+          aria-expanded={addOpen}
+          aria-label="More add options"
+          title="More add options"
+          className="flex w-9 items-center justify-center rounded-md border border-sidebar-border text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        >
           <Plus className="h-4 w-4" />
-          Quick add
         </button>
         <button
           onClick={onSearch}
@@ -406,7 +459,71 @@ function Sidebar({
         </>
       )}
 
-      <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      {collapsed && (
+        <div className="relative flex flex-col items-center gap-1.5 px-2 pb-3">
+          <button
+            onClick={() => setAddOpen((v) => !v)}
+            aria-expanded={addOpen}
+            title="Quick add"
+            aria-label="Quick add"
+            className="flex h-9 w-9 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+          <button
+            onClick={onSearch}
+            title="Search everything (Ctrl K)"
+            aria-label="Search everything"
+            className="flex h-9 w-9 items-center justify-center rounded-md border border-sidebar-border text-sidebar-muted transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          >
+            <Search className="h-4 w-4" />
+          </button>
+          {addOpen && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setAddOpen(false)} />
+              <div className="absolute left-2 top-full z-40 mt-1 w-44 overflow-hidden rounded-md border border-sidebar-border bg-popover py-1 text-popover-foreground shadow-lift">
+                {quickAdd.map((q) => (
+                  <button
+                    key={q.kind}
+                    onClick={() => {
+                      setAddOpen(false);
+                      onQuickAdd(q.kind);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-muted"
+                  >
+                    {q.icon}
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <nav
+        className="min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+        aria-label="Primary navigation"
+        onKeyDown={(e) => {
+          const items = Array.from(
+            e.currentTarget.querySelectorAll<HTMLElement>("a.nav-item, button.nav-item"),
+          );
+          const idx = items.indexOf(document.activeElement as HTMLElement);
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            items[Math.min(items.length - 1, idx + 1)]?.focus();
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            items[Math.max(0, idx - 1)]?.focus();
+          } else if (e.key === "Home") {
+            e.preventDefault();
+            items[0]?.focus();
+          } else if (e.key === "End") {
+            e.preventDefault();
+            items[items.length - 1]?.focus();
+          }
+        }}
+      >
         {SECTIONS.map((section) => {
           // A folded group still shows the page you are on, so you never lose your place.
           const isFolded = !collapsed && folded.has(section.id);
@@ -414,21 +531,29 @@ function Sidebar({
           return (
           <div key={section.id} className="mb-3 last:mb-0">
             {!collapsed && (
-              <button
-                type="button"
-                onClick={() => toggleGroup(section.id)}
-                aria-expanded={!isFolded}
-                title={isFolded ? `Show ${section.label}` : `Hide ${section.label}`}
-                className="nav-section nav-section-toggle w-full"
-                style={{ "--nav-hue": section.railHue } as CSSProperties}
-              >
-                <span className="nav-section-dot" />
-                {section.label}
+              <div className="nav-section nav-section-toggle flex w-full items-center" style={{ "--nav-hue": section.railHue } as CSSProperties}>
+                <button
+                  type="button"
+                  onClick={() => void navigate({ to: "/section/$sectionId", params: { sectionId: section.id } })}
+                  className="flex flex-1 items-center gap-1.5 rounded-sm text-left hover:underline"
+                  title={`Open ${section.label} overview`}
+                >
+                  <span className="nav-section-dot" />
+                  {section.label}
+                </button>
                 {isFolded && section.routes.length > routes.length && (
                   <span className="nav-count ml-1">{section.routes.length - routes.length}</span>
                 )}
-                <ChevronDown className={cn("nav-section-chevron ml-auto h-3 w-3", isFolded && "-rotate-90")} />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(section.id)}
+                  aria-expanded={!isFolded}
+                  title={isFolded ? `Show ${section.label}` : `Hide ${section.label}`}
+                  className="ml-auto rounded-sm p-0.5 hover:bg-sidebar-accent"
+                >
+                  <ChevronDown className={cn("nav-section-chevron h-3 w-3 opacity-80", isFolded && "-rotate-90")} />
+                </button>
+              </div>
             )}
             <div className="space-y-px">
               {routes.map((route) => (
@@ -446,6 +571,32 @@ function Sidebar({
           </div>
           );
         })}
+        {!collapsed && recents.length > 0 && (
+          <div className="mb-3">
+            <div className="nav-section" style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}>
+              <span className="nav-section-dot" />
+              Recent
+            </div>
+            <div className="space-y-px">
+              {recents.map((r) => {
+                const route = ALL_ROUTES.find((x) => x.to === r);
+                if (!route) return null;
+                const section = SECTIONS.find((s) => s.routes.some((x) => x.to === r));
+                return (
+                  <Link
+                    key={r}
+                    to={r}
+                    className="nav-item w-full"
+                    style={{ "--nav-hue": section?.railHue ?? "var(--sidebar-muted)" } as CSSProperties}
+                  >
+                    <span className="nav-icon flex shrink-0 items-center">{NAV_ICON[r]}</span>
+                    <span className="min-w-0 flex-1 truncate text-left">{route.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {!collapsed && pinnedViews.length > 0 && (
           <div className="mb-3">
             <div className="nav-section" style={{ "--nav-hue": "var(--section-curate-railed)" } as CSSProperties}>
@@ -494,6 +645,27 @@ function Sidebar({
             </span>
             <span className="flex-1 text-left">Undo</span>
             <span className="sidebar-kbd">Ctrl Z</span>
+          </button>
+        </div>
+      )}
+
+      {collapsed && (
+        <div className="border-t border-sidebar-border p-2 flex justify-center">
+          <button
+            onClick={() => {
+              if (useStore.getState().canUndo()) {
+                useStore.getState().undo();
+                toast("Undone");
+              }
+            }}
+            title="Undo (Ctrl Z)"
+            aria-label="Undo"
+            className="nav-item justify-center"
+            style={{ "--nav-hue": "var(--sidebar-muted)" } as CSSProperties}
+          >
+            <span className="nav-icon flex shrink-0 items-center">
+              <Undo2 className="h-4 w-4" />
+            </span>
           </button>
         </div>
       )}
@@ -934,6 +1106,61 @@ function RecoveryDialog() {
   );
 }
 
+function OnboardingTour({ onFinish }: { onFinish: () => void }) {
+  const [step, setStep] = useState(0);
+  const steps = [
+    {
+      title: "Your workspace, on this machine",
+      body: "Waymark keeps links, tools, tasks, notes, reminders and documents locally. Nothing leaves unless you run an AI action with your own provider key.",
+    },
+    {
+      title: "Navigate by colour",
+      body: "The sidebar groups pages into sections, each with its own hue: capture, plan, write, curate, system. Learn the colours once and you can find any page by sight.",
+    },
+    {
+      title: "Search and capture fast",
+      body: "Ctrl+K searches everything. Ctrl+Shift+W (desktop) opens Quick Capture. Ctrl+B toggles the sidebar between expanded, collapsed and hidden.",
+    },
+    {
+      title: "Track and review",
+      body: "Habits, focus sessions and a weekly review help you see progress over time. You can revisit this tour any time from Settings.",
+    },
+  ];
+  const last = step === steps.length - 1;
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="flex items-center gap-1.5">
+        {steps.map((_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "h-1.5 flex-1 rounded-full transition-colors",
+              i <= step ? "bg-primary" : "bg-muted",
+            )}
+          />
+        ))}
+      </div>
+      <h3 className="font-display text-base font-semibold">{steps[step]!.title}</h3>
+      <p className="text-muted-foreground leading-relaxed">{steps[step]!.body}</p>
+      <div className="flex items-center justify-between pt-2">
+        <button
+          className={btnGhost}
+          onClick={() => setStep((s) => Math.max(0, s - 1))}
+          disabled={step === 0}
+        >
+          Back
+        </button>
+        <button
+          className={btnPrimary}
+          onClick={() => (last ? onFinish() : setStep((s) => s + 1))}
+        >
+          {last ? "Get started" : "Next"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = useStore((s) => s.hydrated);
   const onboarded = useStore((s) => s.data.onboarded);
@@ -953,6 +1180,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const mainRef = useRef<HTMLElement>(null);
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
+    try {
+      const clean = pathname.replace(/\/+$/, "") || "/";
+      const key = "waymark.nav.recents";
+      const prev = JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
+      const next = [clean, ...prev.filter((p) => p !== clean)].slice(0, 5);
+      localStorage.setItem(key, JSON.stringify(next));
+    } catch {}
   }, [pathname]);
 
   useReminderScheduler();
@@ -987,9 +1221,32 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [quickCaptureEnabled]);
 
   // Apply the colour theme (light / dark / follow OS) + accent colour
-  const sidebarMode = useStore((s) => s.data.settings.sidebarMode);
-  const toggleSidebarMode = useStore((s) => s.toggleSidebarMode);
+    const sidebarMode = useStore((s) => s.data.settings.sidebarMode);
+  const storeToggleSidebar = useStore((s) => s.toggleSidebarMode);
   const theme = useStore((s) => s.data.settings.theme);
+
+  // Transient, restorable auto-collapse for narrow windows: never persists, so
+  // an explicit expand on a small window is respected until the window grows.
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 900);
+  const [forceExpanded, setForceExpanded] = useState(false);
+  useEffect(() => {
+    const check = () => setNarrow(window.innerWidth < 900);
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
+  useEffect(() => {
+    if (!narrow) setForceExpanded(false);
+  }, [narrow]);
+  const autoCollapsed = narrow && sidebarMode === "expanded" && !forceExpanded;
+  const effectiveSidebarMode = autoCollapsed ? "collapsed" : sidebarMode;
+  const toggleSidebarMode = () => {
+    if (autoCollapsed) {
+      setForceExpanded(true);
+      return;
+    }
+    setForceExpanded(false);
+    storeToggleSidebar();
+  };
   const accent = useStore((s) => s.data.settings.accent);
   useEffect(() => {
     const root = document.documentElement;
@@ -1076,22 +1333,53 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
+  // Section identity for the main surface: a thin top rule in the active
+  // section's hue so "where am I" reads from the content, not just the header.
+  const sectionMatch = pathname.match(/^\/section\/([^/]+)/);
+  const activeSection = sectionMatch
+    ? (SECTIONS.find((s) => s.id === sectionMatch[1]) ?? sectionForPath(pathname))
+    : sectionForPath(pathname);
+  const sectionHue = activeSection?.hue ?? "var(--signal)";
+
   return (
     <div className="flex h-screen flex-col bg-background">
-      {isElectron() && <TitleBar />}
+      {isElectron() && <TitleBar onToggleSidebar={toggleSidebarMode} />}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-1.5 focus:text-sm focus:shadow-lift"
+      >
+        Skip to content
+      </a>
       <div className="flex min-h-0 flex-1">
         <Sidebar
           onSearch={() => setPaletteOpen(true)}
           onQuickAdd={setDialog}
-          sidebarMode={sidebarMode}
+          sidebarMode={effectiveSidebarMode}
         />
+        {sidebarMode === "hidden" && !isElectron() && (
+          <button
+            type="button"
+            onClick={toggleSidebarMode}
+            title="Show sidebar (Ctrl B)"
+            aria-label="Show sidebar"
+            className="fixed left-3 top-3 z-40 flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-lift transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <SidebarIcon className="h-4 w-4" />
+          </button>
+        )}
         <main
+          id="main-content"
           ref={mainRef}
+          tabIndex={-1}
+          data-section={activeSection?.id}
+          style={{ "--main-hue": sectionHue } as CSSProperties}
           className={cn(
             "min-w-0 flex-1 overflow-y-auto",
             sidebarMode === "hidden" && "pl-0",
             sidebarMode === "collapsed" && "pl-4",
           )}
+          role="main"
+          aria-label={activeSection ? `${activeSection.label} section` : "Main content"}
         >
           <div
             className={cn(
@@ -1127,17 +1415,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <AboutDialog open={aboutOpen} onOpenChange={setAboutOpen} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Modal open={onboardingOpen} onOpenChange={setOnboardingOpen} title="Welcome to Waymark">
-        <div className="space-y-3 text-sm">
-          <p>Waymark keeps your links, tools, tasks, notes, reminders and documents on this machine.</p>
-          <ul className="list-disc pl-5 space-y-1 text-muted-foreground">
-            <li>Save links and tools, then connect them to tasks and notes.</li>
-            <li>Use Ctrl+K to search everything, Ctrl+B to toggle the sidebar.</li>
-            <li>Track habits, focus sessions, and journal entries.</li>
-          </ul>
-          <div className="flex justify-end">
-            <button className={btnPrimary} onClick={() => { useStore.getState().setOnboarded(); setOnboardingOpen(false); }}>Get started</button>
-          </div>
-        </div>
+        <OnboardingTour
+          onFinish={() => {
+            useStore.getState().setOnboarded();
+            setOnboardingOpen(false);
+          }}
+        />
       </Modal>
     </div>
   );

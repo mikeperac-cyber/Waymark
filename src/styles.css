@@ -791,7 +791,14 @@
   }
 }
 
-/* ---------- Short-window compaction ----------
+  /* ---------- Section-coloured main accent ----------
+     A thin top rule on <main> in the active section's hue, so the content
+     surface announces its section without crowding the header. */
+  main[role="main"] {
+    border-top: 2px solid var(--main-hue, transparent);
+  }
+
+  /* ---------- Short-window compaction ----------
    At Electron's 1000x729 minimum the rail clipped a hundred pixels of nav
    below the fold, so the System group was invisible with no hint that it
    scrolled. Tighten the vertical rhythm instead of hiding navigation. */
