@@ -57,6 +57,7 @@ export function TagsPage() {
           icon={<TagsIcon />}
           title={tags.length ? "No tags match" : "No tags yet"}
           body={tags.length ? "" : "Add tags to links, tools, notes, and documents, and they will show up here."}
+          hue="curate"
         />
       ) : (
         <div className="divide-y divide-border border-y border-border">

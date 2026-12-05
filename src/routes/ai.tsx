@@ -677,6 +677,7 @@ function VerdictPanel() {
             title="Two tools needed"
             body="Add at least two tools to your library, then come back to compare them."
             compact
+            hue="write"
           />
         ) : (
           <>
@@ -989,6 +990,7 @@ function ReflectPanel() {
             title="No journal entries yet"
             body="Write a few daily entries first — reflection works from your own words."
             compact
+            hue="write"
           />
           <Link to="/journal" className={cn(btnSecondary, "mt-3")}>
             Open the journal
@@ -1094,6 +1096,7 @@ function PlanPanel() {
             title="No open tasks"
             body="Add a few tasks and the planner has something to work with."
             compact
+            hue="write"
           />
         ) : (
           <>

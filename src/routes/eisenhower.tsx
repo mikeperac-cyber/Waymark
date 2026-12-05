@@ -124,6 +124,7 @@ export function EisenhowerPage() {
           icon={<ListChecks />}
           title="No open tasks to sort"
           body="Add a task with a priority or a due date and it will land in the right quadrant on its own."
+          hue="plan"
         />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">

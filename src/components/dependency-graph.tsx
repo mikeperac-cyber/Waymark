@@ -80,6 +80,7 @@ export function DependencyGraphPage() {
           icon={<GitBranch className="h-10 w-10 opacity-30" />}
           title="No dependencies yet"
           body="Add task dependencies in the task editor to visualise their order and blockers here."
+          hue="plan"
         />
       </>
     );

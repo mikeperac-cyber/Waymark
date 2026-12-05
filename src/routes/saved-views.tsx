@@ -111,7 +111,7 @@ export function SavedViewsPage() {
 
         {/* Existing views */}
         {views.length === 0 ? (
-          <EmptyState compact icon={<Bookmark className="h-5 w-5" />} title="No saved views yet" body="Name a set of filters above and it appears here, ready to reopen in one click." />
+          <EmptyState compact icon={<Bookmark className="h-5 w-5" />} title="No saved views yet" body="Name a set of filters above and it appears here, ready to reopen in one click." hue="curate" />
         ) : (
           <div className="divide-y divide-border rounded-xl border border-border">
             {[...views].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.useCount - a.useCount).map((v) => (

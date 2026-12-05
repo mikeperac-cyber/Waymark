@@ -105,7 +105,7 @@ export function MatchPage() {
         description="Look-alike links, tools, and notes found on this machine. Keep the copy you trust and the other is archived, never deleted."
       />
       {!total && (
-        <EmptyState icon={<GitMerge />} title="Everything is in order" body="" />
+        <EmptyState icon={<GitMerge />} title="Everything is in order" body="" hue="system" />
       )}
       {duplicates.length > 0 && (
         <section className="mb-8">

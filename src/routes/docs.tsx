@@ -95,6 +95,7 @@ export function DocsPage() {
               ? `Nothing matches “${query.trim()}”.`
               : "Keep reference notes, file links, and simple tables together in your workspace."
           }
+          hue="write"
         />
       )}
       <div className="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">

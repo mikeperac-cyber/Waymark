@@ -88,7 +88,7 @@ export function ArchivePage() {
           ))}
         </select>
       </Toolbar>
-      {!items.length && <EmptyState icon={<Archive />} title="Archive is empty" body="" />}
+      {!items.length && <EmptyState icon={<Archive />} title="Archive is empty" body="" hue="system" />}
       {items.map((x) => (
         <div key={`${x.type}:${x.id}`} className="flex items-center gap-3 border-b border-border px-1 py-3 transition-colors hover:bg-muted/30">
           <div className="min-w-0 flex-1">

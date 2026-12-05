@@ -58,6 +58,7 @@ export function ToolsPage() {
           body="Track tools you are evaluating, adopting, or using every day."
           actionLabel="Add a tool"
           onAction={() => setOpen(true)}
+          hue="capture"
         />
       ) : (
         <div className="grid items-start gap-5 lg:grid-cols-3">
