@@ -468,6 +468,7 @@ export function EmptyState({
   actionLabel,
   onAction,
   compact,
+  hue,
 }: {
   icon: ReactNode;
   title: string;
@@ -475,6 +476,7 @@ export function EmptyState({
   actionLabel?: string | undefined;
   onAction?: (() => void) | undefined;
   compact?: boolean;
+  hue?: "capture" | "plan" | "write" | "curate" | "system";
 }) {
   return (
     <div
@@ -483,7 +485,12 @@ export function EmptyState({
         compact ? "px-4 py-8" : "px-6 py-16",
       )}
     >
-      <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-signal-soft text-signal">
+      <div
+        className={cn(
+          "mb-3 flex h-11 w-11 items-center justify-center rounded-xl",
+          hue ? HUE_CHIP[hue] : "bg-signal-soft text-signal",
+        )}
+      >
         {icon}
       </div>
       <h3 className="font-display text-base font-semibold tracking-[-0.01em]">{title}</h3>

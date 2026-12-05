@@ -147,7 +147,7 @@ export function RemindersPage() {
         </div>
       )}
 
-      {!items.length && <EmptyState icon={<Bell />} title="No reminders here" body="" />}
+      {!items.length && <EmptyState icon={<Bell />} title="No reminders here" body="" hue="plan" />}
 
       <div className="divide-y divide-border">
         {items.map((r) => (

@@ -101,7 +101,7 @@ export function NotesPage() {
           </svg>
         </div>
       )}
-      {!notes.length && <EmptyState icon={<StickyNote />} title="No notes here" body="" />}
+      {!notes.length && <EmptyState icon={<StickyNote />} title="No notes here" body="" hue="write" />}
       <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
         {notes.map((n) => (
           <article key={n.id} className="surface surface-interactive flex flex-col p-4">

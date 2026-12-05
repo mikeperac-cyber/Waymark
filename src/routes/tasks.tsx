@@ -126,7 +126,7 @@ export function TasksPage() {
       </Toolbar>
       <BulkEditBar type="task" ids={[...selected]} onClear={() => setSelected(new Set())} />
 
-      {!tasks.length && <EmptyState icon={<ListChecks />} title="No tasks here" body="" />}
+      {!tasks.length && <EmptyState icon={<ListChecks />} title="No tasks here" body="" hue="plan" />}
 
       {groups.map((g) => {
         const items = tasks.filter((x) => group(x) === g);

@@ -454,6 +454,7 @@ export function LinksPage() {
           }
           actionLabel={active.length ? undefined : "Add your first link"}
           onAction={active.length ? undefined : () => setAddOpen(true)}
+          hue="capture"
         />
       ) : (
         <div className="space-y-1.5">
