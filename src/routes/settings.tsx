@@ -68,6 +68,7 @@ export function SettingsPage() {
   const desktop = bridge();
   const ai = data.settings.ai;
   const aiProvider = getProvider(ai.providerId);
+  useEffect(() => setKeySaveStatus("idle"), [ai.providerId]);
   const updateAi = (patch: Partial<AISettings>) =>
     updateSettings({ ai: { ...data.settings.ai, ...patch } });
 
@@ -166,7 +167,6 @@ export function SettingsPage() {
       setBackups(await desktop.listBackups());
     } catch {
       setBackupsError("Could not load local snapshots.");
-      toast.error("Could not load local snapshots.");
     } finally {
       setBackupsLoading(false);
     }
