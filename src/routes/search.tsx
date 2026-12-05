@@ -83,38 +83,34 @@ export function SearchPage() {
   }, [results, sectionFilter]);
 
   const grouped = useMemo(() => {
-    if (groupBy === "section") {
-      const order: Array<"capture" | "plan" | "write"> = ["capture", "plan", "write"];
-      const buckets = new Map<string, SearchResult[]>();
-      for (const r of filteredResults) {
-        const s = TYPE_SECTION[r.type];
-        const list = buckets.get(s) ?? [];
-        list.push(r);
-        buckets.set(s, list);
-      }
-      return order
-        .filter((s) => buckets.has(s))
-        .map((s) => ({
-          id: `section:${s}`,
-          label: s.charAt(0).toUpperCase() + s.slice(1),
-          icon: <span className="h-1.5 w-1.5 rounded-full" style={{ background: `var(--section-${s})` }} aria-hidden="true" />,
-          items: buckets.get(s)!,
-        }));
-    }
-    const order: SearchResult["type"][] = ["link", "task", "note", "reminder", "tool", "doc"];
-    const buckets = new Map<SearchResult["type"], SearchResult[]>();
+    const groups =
+      groupBy === "section"
+        ? (["capture", "plan", "write"] as const).map((s) => ({
+            key: s,
+            label: s.charAt(0).toUpperCase() + s.slice(1),
+            icon: <span className="h-1.5 w-1.5 rounded-full" style={{ background: `var(--section-${s})` }} aria-hidden="true" />,
+          }))
+        : (["link", "task", "note", "reminder", "tool", "doc"] as const).map((t) => ({
+            key: t,
+            label: TYPE_META[t].label,
+            icon: TYPE_META[t].icon,
+          }));
+    const keyOf = (r: SearchResult) =>
+      groupBy === "section" ? TYPE_SECTION[r.type] : r.type;
+    const buckets = new Map<string, SearchResult[]>();
     for (const r of filteredResults) {
-      const list = buckets.get(r.type) ?? [];
+      const k = keyOf(r);
+      const list = buckets.get(k) ?? [];
       list.push(r);
-      buckets.set(r.type, list);
+      buckets.set(k, list);
     }
-    return order
-      .filter((t) => buckets.has(t))
-      .map((t) => ({
-        id: `type:${t}`,
-        label: TYPE_META[t].label,
-        icon: TYPE_META[t].icon,
-        items: buckets.get(t)!,
+    return groups
+      .filter((g) => buckets.has(g.key))
+      .map((g) => ({
+        id: `${groupBy}:${g.key}`,
+        label: g.label,
+        icon: g.icon,
+        items: buckets.get(g.key)!,
       }));
   }, [filteredResults, groupBy]);
 
