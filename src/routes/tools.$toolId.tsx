@@ -15,7 +15,7 @@ import {
 import { useStore } from "@/lib/store";
 import { TOOL_STATUSES } from "@/lib/types";
 import { openUrl } from "@/lib/platform";
-import { Button, PageHeader, inputCls, ToolStatusBadge, Tag } from "@/components/common";
+import { Button, PageHeader, inputCls, ToolStatusBadge, Tag, undoToast } from "@/components/common";
 import { ToolDialog, TaskDialog, NoteDialog, ReminderDialog } from "@/components/dialogs";
 import { AIWritingMenu, type WritingAdapter } from "@/components/ai/ai-writing-menu";
 
@@ -112,7 +112,7 @@ export function ToolPage() {
               onClick={() =>
                 tool.archivedAt
                   ? useStore.getState().restoreItem("tool", toolId)
-                  : archiveItem("tool", toolId)
+                  : (archiveItem("tool", toolId), undoToast("Archived tool", () => useStore.getState().undo()))
               }
             >
               <Archive size={14} />

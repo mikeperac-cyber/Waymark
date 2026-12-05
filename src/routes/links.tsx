@@ -177,7 +177,7 @@ function LinkRow({
         <button className={btnIcon} onClick={onEdit} title="Edit">
           <Pencil className="h-3.5 w-3.5" />
         </button>
-        <button className={btnIcon} onClick={() => archiveItem("link", link.id)} title="Archive">
+        <button className={btnIcon} onClick={() => { archiveItem("link", link.id); undoToast("Archived link", () => useStore.getState().undo()); }} title="Archive">
           <Archive className="h-3.5 w-3.5" />
         </button>
         <button
@@ -499,7 +499,7 @@ export function LinksPage() {
         onConfirm={() => {
           useStore.getState().removeItems("link", [...selected]);
           setSelected(new Set());
-          toast.success("Deleted");
+          undoToast("Deleted links", () => useStore.getState().undo());
         }}
       />
     </div>

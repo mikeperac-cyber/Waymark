@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Tags as TagsIcon, Pencil, Trash2, Check, X } from "lucide-react";
 import { toast } from "sonner";
 import { useStore, collectTags } from "@/lib/store";
-import { PageHeader, Button, EmptyState, Toolbar, inputCls, ConfirmDialog } from "@/components/common";
+import { PageHeader, Button, EmptyState, Toolbar, inputCls, ConfirmDialog, undoToast } from "@/components/common";
 import { cn } from "@/lib/utils";
 
 export function TagsPage() {
@@ -20,12 +20,12 @@ export function TagsPage() {
   const selected = selectedTag ? selectedTag.toLowerCase() : "";
 
   const commitRename = (from: string) => {
-    if (renameTag(from, draft)) toast.success(`Renamed to “${draft.trim()}”`);
+    if (renameTag(from, draft)) undoToast(`Renamed to “${draft.trim()}”`, () => useStore.getState().undo());
     setEditing(null);
   };
 
   const commitRemove = (tag: string) => {
-    if (removeTag(tag)) toast.success(`Removed “${tag}” everywhere`);
+    if (removeTag(tag)) undoToast(`Removed “${tag}” everywhere`, () => useStore.getState().undo());
     setRemoving(null);
   };
 

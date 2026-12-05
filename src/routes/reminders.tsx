@@ -196,7 +196,7 @@ export function RemindersPage() {
             <Button
               variant="icon"
               title="Archive reminder"
-              onClick={() => archiveItem("reminder", r.id)}
+              onClick={() => { archiveItem("reminder", r.id); undoToast("Archived reminder", () => useStore.getState().undo()); }}
             >
               <Archive size={14} />
             </Button>
@@ -212,6 +212,7 @@ export function RemindersPage() {
         confirmLabel="Delete"
         onConfirm={() => {
           useStore.getState().removeItems("reminder", picked);
+          undoToast("Deleted reminders", () => useStore.getState().undo());
           setSelected(new Set());
           toast.success("Deleted");
         }}
