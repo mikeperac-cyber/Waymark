@@ -18,6 +18,12 @@ import "@/styles.css";
 import { pageHead } from "@/lib/page-head";
 import { installErrorReporting } from "@/lib/diagnostics";
 
+if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  });
+}
+
 const ToolsPage = lazy(() => import("@/routes/tools").then((m) => ({ default: m.ToolsPage })));
 const ToolPage = lazy(() => import("@/routes/tools.$toolId").then((m) => ({ default: m.ToolPage })));
 const ToolsComparePage = lazy(() =>
