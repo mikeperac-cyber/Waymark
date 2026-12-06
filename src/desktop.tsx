@@ -18,12 +18,6 @@ import "@/styles.css";
 import { pageHead } from "@/lib/page-head";
 import { installErrorReporting } from "@/lib/diagnostics";
 
-if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
-  });
-}
-
 const ToolsPage = lazy(() => import("@/routes/tools").then((m) => ({ default: m.ToolsPage })));
 const ToolPage = lazy(() => import("@/routes/tools.$toolId").then((m) => ({ default: m.ToolPage })));
 const ToolsComparePage = lazy(() =>
@@ -59,8 +53,6 @@ const HabitsPage = lazy(() => import("@/routes/habits").then((m) => ({ default: 
 const AIPage = lazy(() => import("@/routes/ai").then((m) => ({ default: m.AIPage })));
 const InboxPage = lazy(() => import("@/routes/inbox").then((m) => ({ default: m.InboxPage })));
 const SectionPage = lazy(() => import("@/routes/section.$sectionId").then((m) => ({ default: m.SectionPage })));
-const AutomationPage = lazy(() => import("@/routes/automation").then((m) => ({ default: m.AutomationPage })));
-const HistoryPage = lazy(() => import("@/routes/history").then((m) => ({ default: m.HistoryPage })));
 const CapturePage = lazy(() => import("@/routes/capture").then((m) => ({ default: m.CapturePage })));
 
 
@@ -180,18 +172,6 @@ export const routeTree = root.addChildren([
     path: "settings",
     component: SettingsPage,
     head: () => pageHead("Settings", "Your personal Waymark workspace."),
-  }),
-  createRoute({
-    getParentRoute: () => root,
-    path: "automation",
-    component: AutomationPage,
-    head: () => pageHead("Automation", "Rules that keep your workspace tidy."),
-  }),
-  createRoute({
-    getParentRoute: () => root,
-    path: "history",
-    component: HistoryPage,
-    head: () => pageHead("Version history", "Snapshots saved when items are edited."),
   }),
   createRoute({
     getParentRoute: () => root,

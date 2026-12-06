@@ -294,7 +294,7 @@ export function SettingsPage() {
         </section>
 
         <section className="mb-8 border-t border-border pt-5">
-          <h2 className="mb-4 font-display text-lg font-semibold">Security & automation</h2>
+          <h2 className="mb-4 font-display text-lg font-semibold">Security</h2>
           <div className="space-y-3">
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -342,9 +342,6 @@ export function SettingsPage() {
                 }
               />
             </label>
-            <p className="text-xs text-muted-foreground">
-              Automation rules live on the Automation page; version snapshots are created when items are edited.
-            </p>
           </div>
         </section>
 

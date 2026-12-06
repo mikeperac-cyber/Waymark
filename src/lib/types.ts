@@ -210,29 +210,10 @@ export interface SearchResult {
   pinned: boolean;
 }
 
-export interface AutomationRule {
-  id: string;
-  name: string;
-  enabled: boolean;
-  condition: "stale_inbox_links" | "overdue_tasks" | "done_tasks" | "domain_tag";
-  action: "archive" | "tag";
-  value?: string;
-  thresholdDays?: number;
-}
-
 export interface AppLockSettings {
   enabled: boolean;
   passwordHash: string | null;
   autoLockMinutes?: number;
-}
-
-export interface VersionHistoryEntry {
-  id: string;
-  itemType: ItemType;
-  itemId: string;
-  title: string;
-  snapshot: string;
-  createdAt: string;
 }
 
 export interface Settings {
@@ -259,8 +240,6 @@ export interface Settings {
   nlpQuickCapture: boolean;
     /** Multi-device sync: enable manual sync panel */
   syncEnabled: boolean;
-  /** User-defined automation rules */
-  automationRules?: AutomationRule[];
   /** Optional app lock */
   appLock?: AppLockSettings;
   /** Per-tag colour overrides (tag name lowercased -> hex/css colour) */
@@ -385,7 +364,6 @@ export interface WorkspaceData {
   dismissedMatches: string[];
   onboarded: boolean;
   habits: Habit[];
-  versionHistory?: VersionHistoryEntry[];
 }
 
 export const COLLECTION: Record<
@@ -441,7 +419,6 @@ export const DEFAULT_SETTINGS: Settings = {
   clipboardMonitor: false,
   nlpQuickCapture: true,
   syncEnabled: false,
-  automationRules: [],
   appLock: { enabled: false, passwordHash: null },
   sidebarMode: "expanded",
   premium: DEFAULT_PREMIUM_SETTINGS,

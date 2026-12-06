@@ -124,8 +124,6 @@ export const SECTIONS: Section[] = [
     purpose: "Duplicates, the archive, and how Waymark is configured.",
     routes: [
       { to: "/match", label: "Match & Merge", keywords: "duplicates dedupe similar" },
-      { to: "/automation", label: "Automation", keywords: "rules cleanup auto archive tag" },
-      { to: "/history", label: "Version history", keywords: "snapshots restore edits" },
       { to: "/archive", label: "Archive", keywords: "trash old inactive hidden" },
       { to: "/settings", label: "Settings", keywords: "preferences theme accent backup sync" },
     ],

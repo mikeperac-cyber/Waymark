@@ -34,7 +34,6 @@ import { downloadTextFile, parseBackup, serializeWorkspace } from "./backup";
 import { tableToCsv } from "./tables";
 import { WORKSPACE_VERSION } from "./migrations";
 import { mergeWorkspaces, describeMerge } from "./merge";
-import { recordVersion } from "./version-history";
 
 const STORAGE_KEY = "waymark-data-v1";
 const UNDO_LIMIT = 40;
@@ -66,7 +65,6 @@ export function emptyWorkspace(): WorkspaceData {
     settings: { ...DEFAULT_SETTINGS },
     dismissedMatches: [],
         onboarded: false,
-    versionHistory: [],
   };
 }
 
@@ -175,7 +173,6 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
     journalEntries: data.journalEntries ?? [],
     toolComparisons: data.toolComparisons ?? [],
     habits: data.habits ?? [],
-    versionHistory: Array.isArray(data.versionHistory) ? data.versionHistory : [],
     aiUsage: Array.isArray(data.aiUsage) ? data.aiUsage.slice(-500) : [],
     aiOutputs: Array.isArray(data.aiOutputs) ? data.aiOutputs.slice(0, 100) : [],
     aiConversations: Array.isArray(data.aiConversations) ? data.aiConversations.slice(-50) : [],
@@ -196,7 +193,6 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
           : [],
       },
           tagColors: { ...DEFAULT_SETTINGS.tagColors, ...(data.settings?.tagColors ?? {}) },
-      automationRules: Array.isArray(data.settings?.automationRules) ? data.settings.automationRules : [],
       appLock: {
         enabled: Boolean(data.settings?.appLock?.enabled),
         passwordHash: typeof data.settings?.appLock?.passwordHash === "string" ? data.settings.appLock.passwordHash : null,
@@ -402,7 +398,6 @@ interface StoreState {
 
   addDoc: (input: Partial<Doc> & { title: string }) => Doc;
   updateDoc: (id: string, patch: Partial<Doc>) => void;
-  restoreVersionEntry: (entryId: string) => boolean;
 
   archiveItem: (type: ItemType, id: string) => void;
   archiveItems: (type: ItemType, ids: string[]) => void;
@@ -708,7 +703,7 @@ export const useStore = create<StoreState>((set, get) => {
       const current = get().data.links.find((l) => l.id === id);
       commit((d) => {
         const next = { ...d, links: d.links.map((l) => (l.id === id ? { ...l, ...patch, updatedAt: nowIso() } : l)) };
-        return current ? recordVersion(next, "link", id, current.title, current) : next;
+        return next;
       });
     },
 
@@ -812,7 +807,7 @@ export const useStore = create<StoreState>((set, get) => {
       const current = get().data.tools.find((t) => t.id === id);
       commit((d) => {
         const next = { ...d, tools: d.tools.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: nowIso() } : t)) };
-        return current ? recordVersion(next, "tool", id, current.name, current) : next;
+        return next;
       });
     },
 
@@ -936,7 +931,7 @@ export const useStore = create<StoreState>((set, get) => {
           tasks = [newTask, ...tasks];
         }
         const next = { ...d, tasks };
-        return current ? recordVersion(next, "task", id, current.title, current) : next;
+        return next;
       });
     },
 
@@ -957,7 +952,7 @@ export const useStore = create<StoreState>((set, get) => {
       const current = get().data.notes.find((n) => n.id === id);
       commit((d) => {
         const next = { ...d, notes: d.notes.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: nowIso() } : n)) };
-        return current ? recordVersion(next, "note", id, current.title, current) : next;
+        return next;
       });
     },
 
@@ -997,32 +992,15 @@ export const useStore = create<StoreState>((set, get) => {
       const current = get().data.docs.find((x) => x.id === id);
       commit((d) => {
         const next = { ...d, docs: d.docs.map((x) => (x.id === id ? { ...x, ...patch, updatedAt: nowIso() } : x)) };
-        return current ? recordVersion(next, "doc", id, current.title, current) : next;
+        return next;
       });
-    },
-
-    restoreVersionEntry: (entryId) => {
-      const entry = (get().data.versionHistory ?? []).find((item) => item.id === entryId);
-      if (!entry) return false;
-      let snapshot: unknown;
-      try { snapshot = JSON.parse(entry.snapshot); } catch { return false; }
-      commit((d) => {
-        const collection = COLLECTION[entry.itemType];
-        return {
-          ...d,
-          [collection]: (d[collection] as { id: string }[]).map((item) =>
-            item.id === entry.itemId ? (snapshot as { id: string }) : item,
-          ),
-        };
-      });
-      return true;
     },
 
     updateReminder: (id, patch) => {
       const current = get().data.reminders.find((r) => r.id === id);
       commit((d) => {
         const next = { ...d, reminders: d.reminders.map((r) => (r.id === id ? { ...r, ...patch, updatedAt: nowIso() } : r)) };
-        return current ? recordVersion(next, "reminder", id, current.title, current) : next;
+        return next;
       });
     },
 

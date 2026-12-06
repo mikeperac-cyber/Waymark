@@ -47,7 +47,6 @@ import {
   Info,
   Keyboard,
   ShieldCheck,
-  RotateCcw,
   Sparkles,
   Rows3,
 } from "lucide-react";
@@ -188,8 +187,6 @@ export const NAV_ICON: Record<string, ReactNode> = {
   "/match": <GitMerge className="h-4 w-4" />,
   "/archive": <Archive className="h-4 w-4" />,
   "/settings": <SettingsIcon className="h-4 w-4" />,
-  "/automation": <Zap className="h-4 w-4" />,
-  "/history": <RotateCcw className="h-4 w-4" />,
     "/capture": <Download className="h-4 w-4" />,
   "/focus": <Timer className="h-4 w-4" />,
   "/calendar": <Calendar className="h-4 w-4" />,

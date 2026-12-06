@@ -11,8 +11,8 @@ Waymark implements the 15 follow-up roadmap ideas with local-first data and docu
 | 5 | Link health and duplicates | `src/lib/link-health.ts`, `src/lib/merge.ts` | `/links`, `/match` | `src/test/followups.test.ts` |
 | 6 | Knowledge graph/backlinks | `src/lib/related.ts` | `src/components/related-items.tsx` | `src/test/followups.test.ts` |
 | 7 | AI action extraction | `src/lib/ai/*` | `/ai`, item AI menus | `src/test/ai.test.ts` |
-| 8 | Automation rules | `src/lib/automation.ts` | `/automation` | `src/test/mission-followups.test.ts` |
-| 9 | Version history | `src/lib/version-history.ts` | `/history` | `src/test/mission-followups.test.ts` |
+| 8 | Automation rules | removed (bulk actions on lists cover this) | — | — |
+| 9 | Version history | removed (undo stack + rolling backups + quarantine snapshots cover this) | — | — |
 | 10 | App lock | `src/lib/app-lock.ts` | Settings security section | `src/test/mission-followups.test.ts` |
 | 11 | Encrypted backup/optional sync | `src/lib/crypto.ts`, `src/lib/sync.ts` | Settings sync section | `src/test/followups.test.ts` |
 | 12 | Rich import/export | `src/lib/backup.ts`, `src/lib/importers.ts` | Settings workspace section | `src/test/workspace.test.ts` |
