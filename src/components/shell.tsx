@@ -52,6 +52,7 @@ import {
   Rows3,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { verifyPassword } from "@/lib/app-lock";
 import { SECTIONS, sectionForPath, ALL_ROUTES } from "@/lib/sections";
 import { findDuplicateLinks, findDuplicateTools, findDuplicateNotes } from "@/lib/matching";
 import { isElectron, bridge, openUrl } from "@/lib/platform";
@@ -187,6 +188,9 @@ export const NAV_ICON: Record<string, ReactNode> = {
   "/match": <GitMerge className="h-4 w-4" />,
   "/archive": <Archive className="h-4 w-4" />,
   "/settings": <SettingsIcon className="h-4 w-4" />,
+  "/automation": <Zap className="h-4 w-4" />,
+  "/history": <RotateCcw className="h-4 w-4" />,
+  "/capture": <Download className="h-4 w-4" />,
     "/focus": <Timer className="h-4 w-4" />,
   "/calendar": <Calendar className="h-4 w-4" />,
   "/habits": <Activity className="h-4 w-4" />,
@@ -1391,6 +1395,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const appLock = useStore((s) => s.data.settings.appLock ?? { enabled: false, passwordHash: null });
+  const [locked, setLocked] = useState(false);
+  const [lockPassword, setLockPassword] = useState("");
+  const [lockError, setLockError] = useState("");
+  useEffect(() => {
+    setLocked(Boolean(appLock.enabled && appLock.passwordHash));
+  }, [appLock.enabled, appLock.passwordHash]);
 
   // Wide surfaces get room to breathe; reading surfaces keep a sane measure.
   // One global max-width made the board cramped and the tags page adrift.
@@ -1567,6 +1578,54 @@ export function AppShell({ children }: { children: ReactNode }) {
     return (
       <div className="flex h-screen items-center justify-center bg-background">
         <img src={logo} alt="Waymark" className="h-12 w-12 animate-pulse rounded-xl" />
+      </div>
+    );
+  }
+
+  if (locked) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-background p-6">
+        <div className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-6 shadow-lift">
+          <h1 className="font-display text-xl font-semibold">Waymark is locked</h1>
+          <p className="text-sm text-muted-foreground">Enter your app password to continue.</p>
+          <input
+            type="password"
+            value={lockPassword}
+            onChange={(e) => setLockPassword(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                void (async () => {
+                  if (await verifyPassword(lockPassword, appLock.passwordHash)) {
+                    setLocked(false);
+                    setLockPassword("");
+                    setLockError("");
+                  } else {
+                    setLockError("Incorrect password");
+                  }
+                })();
+              }
+            }}
+            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+            autoFocus
+          />
+          {lockError && <p className="text-xs text-destructive">{lockError}</p>}
+          <button
+            className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+            onClick={() => {
+              void (async () => {
+                if (await verifyPassword(lockPassword, appLock.passwordHash)) {
+                  setLocked(false);
+                  setLockPassword("");
+                  setLockError("");
+                } else {
+                  setLockError("Incorrect password");
+                }
+              })();
+            }}
+          >
+            Unlock
+          </button>
+        </div>
       </div>
     );
   }

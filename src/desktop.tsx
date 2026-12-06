@@ -53,6 +53,9 @@ const HabitsPage = lazy(() => import("@/routes/habits").then((m) => ({ default: 
 const AIPage = lazy(() => import("@/routes/ai").then((m) => ({ default: m.AIPage })));
 const InboxPage = lazy(() => import("@/routes/inbox").then((m) => ({ default: m.InboxPage })));
 const SectionPage = lazy(() => import("@/routes/section.$sectionId").then((m) => ({ default: m.SectionPage })));
+const AutomationPage = lazy(() => import("@/routes/automation").then((m) => ({ default: m.AutomationPage })));
+const HistoryPage = lazy(() => import("@/routes/history").then((m) => ({ default: m.HistoryPage })));
+const CapturePage = lazy(() => import("@/routes/capture").then((m) => ({ default: m.CapturePage })));
 
 
 const root = createRootRoute({
@@ -171,6 +174,24 @@ export const routeTree = root.addChildren([
     path: "settings",
     component: SettingsPage,
     head: () => pageHead("Settings", "Your personal Waymark workspace."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "automation",
+    component: AutomationPage,
+    head: () => pageHead("Automation", "Rules that keep your workspace tidy."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "history",
+    component: HistoryPage,
+    head: () => pageHead("Version history", "Snapshots saved when items are edited."),
+  }),
+  createRoute({
+    getParentRoute: () => root,
+    path: "capture",
+    component: CapturePage,
+    head: () => pageHead("Capture", "Capture shared content into Waymark."),
   }),
   createRoute({
     getParentRoute: () => root,

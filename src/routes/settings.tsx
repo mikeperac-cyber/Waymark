@@ -41,6 +41,7 @@ import { downloadICS } from "@/lib/ical";
 import { exportSnapshot, generateSnapshotMarkdown, loadSyncStatus } from "@/lib/sync";
 import { PageHeader, Button, Modal, inputCls, Field, Select, btnSecondary, SaveStatus, LoadingState, ErrorState } from "@/components/common";
 import { getWorkspaceHealth } from "@/lib/health";
+import { hashPassword } from "@/lib/app-lock";
 import { decryptBackup, encryptBackup, isEncryptedBackup } from "@/lib/crypto";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +64,7 @@ export function SettingsPage() {
   const [keyDraft, setKeyDraft] = useState("");
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
+  const [appLockPassword, setAppLockPassword] = useState("");
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const desktop = bridge();
@@ -288,6 +290,43 @@ export function SettingsPage() {
                 Toggle anytime with the sidebar button in the title bar, or Ctrl+B.
               </p>
             </Field>
+          </div>
+        </section>
+
+        <section className="mb-8 border-t border-border pt-5">
+          <h2 className="mb-4 font-display text-lg font-semibold">Security & automation</h2>
+          <div className="space-y-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={Boolean(data.settings.appLock?.enabled)}
+                onChange={async (e) => {
+                  if (e.target.checked) {
+                    if (!appLockPassword) {
+                      toast.error("Enter a password first.");
+                      return;
+                    }
+                    updateSettings({ appLock: { enabled: true, passwordHash: await hashPassword(appLockPassword) } });
+                    setAppLockPassword("");
+                    toast.success("App lock enabled.");
+                  } else {
+                    updateSettings({ appLock: { enabled: false, passwordHash: null } });
+                    toast.success("App lock disabled.");
+                  }
+                }}
+              />
+              Enable app lock
+            </label>
+            <input
+              className={inputCls}
+              type="password"
+              placeholder="App lock password"
+              value={appLockPassword}
+              onChange={(e) => setAppLockPassword(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Automation rules live on the Automation page; version snapshots are created when items are edited.
+            </p>
           </div>
         </section>
 
