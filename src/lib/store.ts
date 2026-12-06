@@ -200,6 +200,7 @@ export function normalizeWorkspace(data: WorkspaceData): WorkspaceData {
       appLock: {
         enabled: Boolean(data.settings?.appLock?.enabled),
         passwordHash: typeof data.settings?.appLock?.passwordHash === "string" ? data.settings.appLock.passwordHash : null,
+        autoLockMinutes: typeof data.settings?.appLock?.autoLockMinutes === "number" ? data.settings.appLock.autoLockMinutes : 0,
       },
     },
   };

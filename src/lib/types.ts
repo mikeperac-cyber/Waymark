@@ -214,12 +214,16 @@ export interface AutomationRule {
   id: string;
   name: string;
   enabled: boolean;
+  condition: "stale_inbox_links" | "overdue_tasks" | "done_tasks" | "domain_tag";
+  action: "archive" | "tag";
+  value?: string;
   thresholdDays?: number;
 }
 
 export interface AppLockSettings {
   enabled: boolean;
   passwordHash: string | null;
+  autoLockMinutes?: number;
 }
 
 export interface VersionHistoryEntry {

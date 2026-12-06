@@ -324,6 +324,24 @@ export function SettingsPage() {
               value={appLockPassword}
               onChange={(e) => setAppLockPassword(e.target.value)}
             />
+            <label className="block text-xs text-muted-foreground">
+              Auto-lock after (minutes, 0 disables)
+              <input
+                className={cn(inputCls, "mt-1")}
+                type="number"
+                min={0}
+                value={data.settings.appLock?.autoLockMinutes ?? 0}
+                onChange={(e) =>
+                  updateSettings({
+                    appLock: {
+                      enabled: Boolean(data.settings.appLock?.enabled),
+                      passwordHash: data.settings.appLock?.passwordHash ?? null,
+                      autoLockMinutes: Number(e.target.value) || 0,
+                    },
+                  })
+                }
+              />
+            </label>
             <p className="text-xs text-muted-foreground">
               Automation rules live on the Automation page; version snapshots are created when items are edited.
             </p>

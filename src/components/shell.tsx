@@ -1403,6 +1403,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     setLocked(Boolean(appLock.enabled && appLock.passwordHash));
   }, [appLock.enabled, appLock.passwordHash]);
 
+  useEffect(() => {
+    if (locked || !appLock.enabled || !appLock.passwordHash || !(appLock.autoLockMinutes ?? 0)) return;
+    const minutes = appLock.autoLockMinutes ?? 0;
+    let timer: number | undefined;
+    const reset = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setLocked(true), minutes * 60_000);
+    };
+    const events = ["mousemove", "keydown", "click", "scroll"];
+    events.forEach((event) => window.addEventListener(event, reset, { passive: true }));
+    reset();
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      events.forEach((event) => window.removeEventListener(event, reset));
+    };
+  }, [locked, appLock.enabled, appLock.passwordHash, appLock.autoLockMinutes]);
+
   // Wide surfaces get room to breathe; reading surfaces keep a sane measure.
   // One global max-width made the board cramped and the tags page adrift.
   const pathname = useRouterState({ select: (s) => s.location.pathname });
