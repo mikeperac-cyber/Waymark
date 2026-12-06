@@ -246,6 +246,8 @@ export interface Settings {
   tagColors?: Record<string, string>;
   /** Sidebar density: expanded (full labels), collapsed (icons only), hidden. */
   sidebarMode: "expanded" | "collapsed" | "hidden";
+  /** How an item opens in the quick-look peek: a docked drawer or a centred dialog. */
+  peekStyle?: "drawer" | "modal";
   /** Premium feature configuration */
   premium: PremiumSettings;
   /** Bring-your-own-key AI configuration (keys live in the main process). */
@@ -421,6 +423,7 @@ export const DEFAULT_SETTINGS: Settings = {
   syncEnabled: false,
   appLock: { enabled: false, passwordHash: null },
   sidebarMode: "expanded",
+  peekStyle: "drawer",
   premium: DEFAULT_PREMIUM_SETTINGS,
   ai: DEFAULT_AI_SETTINGS,
   tagColors: {},

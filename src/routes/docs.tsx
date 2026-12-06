@@ -11,6 +11,7 @@ import { MarkdownPreview } from "@/components/markdown-preview";
 import { bridge } from "@/lib/platform";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
 import { RelatedItems } from "@/components/related-items";
+import { PeekButton } from "@/components/item-peek";
 
 export function DocsPage() {
   const data = useStore((s) => s.data);
@@ -124,6 +125,7 @@ export function DocsPage() {
               >
                 {d.title}
               </button>
+              <PeekButton type="doc" id={d.id} />
               <Button
                 variant="icon"
                 title="Archive document"

@@ -8,6 +8,7 @@ import { PageHeader, Button, EmptyState, Toolbar, inputCls, Tag, useDebounced } 
 import { cn } from "@/lib/utils";
 import { ToolDialog } from "@/components/dialogs";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
+import { PeekButton } from "@/components/item-peek";
 
 export function ToolsPage() {
   const data = useStore((s) => s.data);
@@ -72,52 +73,56 @@ export function ToolsPage() {
                 </h2>
                 <div className="space-y-3">
                   {colTools.map((t) => (
-                    <Link
-                      key={t.id}
-                      to="/tools/$toolId"
-                      params={{ toolId: t.id }}
-                      className="surface surface-interactive flex h-full flex-col p-4"
-                    >
-                      <div className="flex items-start gap-2">
-                        <input
-                          type="checkbox"
-                          className="mt-1 h-4 w-4 shrink-0 accent-[var(--signal)]"
-                          aria-label={`Select ${t.name}`}
-                          checked={selected.has(t.id)}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={(event) => {
-                            const next = new Set(selected);
-                            if (event.target.checked) next.add(t.id);
-                            else next.delete(t.id);
-                            setSelected(next);
-                          }}
-                        />
-                        <h3 className="font-display text-base font-semibold leading-snug tracking-[-0.01em] hover:text-primary">{t.name}</h3>
-                      </div>
-                      {t.description && (
-                        <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                          {t.description}
-                        </p>
-                      )}
-                      {(t.category || t.cost) && (
-                        <p className="my-2 text-xs text-muted-foreground">
-                          {t.category}
-                          {t.cost && (t.category ? ` · ${t.cost}` : t.cost)}
-                        </p>
-                      )}
-                      {t.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {t.tags.map((tag) => (
-                            <Tag key={tag}>{tag}</Tag>
-                          ))}
+                    <div key={t.id} className="surface surface-interactive relative">
+                      <PeekButton type="tool" id={t.id} className="absolute right-2 top-2" />
+                      <Link
+                        to="/tools/$toolId"
+                        params={{ toolId: t.id }}
+                        className="flex flex-col p-4"
+                      >
+                        <div className="flex items-start gap-2 pr-8">
+                          <input
+                            type="checkbox"
+                            className="mt-1 h-4 w-4 shrink-0 accent-[var(--signal)]"
+                            aria-label={`Select ${t.name}`}
+                            checked={selected.has(t.id)}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={(event) => {
+                              const next = new Set(selected);
+                              if (event.target.checked) next.add(t.id);
+                              else next.delete(t.id);
+                              setSelected(next);
+                            }}
+                          />
+                          <h3 className="font-display text-base font-semibold leading-snug tracking-[-0.01em] hover:text-primary">
+                            {t.name}
+                          </h3>
                         </div>
-                      )}
-                      {t.steps.length > 0 && (
-                        <p className="mt-3 text-xs text-muted-foreground">
-                          {t.steps.filter((s) => s.done).length}/{t.steps.length} steps complete
-                        </p>
-                      )}
-                    </Link>
+                        {t.description && (
+                          <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+                            {t.description}
+                          </p>
+                        )}
+                        {(t.category || t.cost) && (
+                          <p className="my-2 text-xs text-muted-foreground">
+                            {t.category}
+                            {t.cost && (t.category ? ` · ${t.cost}` : t.cost)}
+                          </p>
+                        )}
+                        {t.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {t.tags.map((tag) => (
+                              <Tag key={tag}>{tag}</Tag>
+                            ))}
+                          </div>
+                        )}
+                        {t.steps.length > 0 && (
+                          <p className="mt-3 text-xs text-muted-foreground">
+                            {t.steps.filter((s) => s.done).length}/{t.steps.length} steps complete
+                          </p>
+                        )}
+                      </Link>
+                    </div>
                   ))}
                 </div>
               </section>

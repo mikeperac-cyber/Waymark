@@ -61,6 +61,7 @@ import { today, formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { LinkDialog, ToolDialog, TaskDialog, NoteDialog, ReminderDialog, DocDialog } from "./dialogs";
 import { QuickCaptureOverlay } from "./quick-capture-overlay";
+import { ItemPeek } from "./item-peek";
 import { btnPrimary, btnSecondary, btnGhost, useDebounced, Modal } from "./common";
 import { useReminderScheduler } from "@/hooks/use-reminder-scheduler";
 import { useAutoBackup } from "@/hooks/use-auto-backup";
@@ -1748,6 +1749,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
 
       <QuickCaptureOverlay />
+
+      <ItemPeek />
 
       <RecoveryDialog />
 

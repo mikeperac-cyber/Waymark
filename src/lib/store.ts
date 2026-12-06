@@ -345,6 +345,11 @@ interface StoreState {
   captureOpen: boolean;
   setCaptureOpen: (open: boolean) => void;
 
+  // Quick-look peek (a drawer or a modal, chosen in Settings)
+  peek: { type: ItemType; id: string } | null;
+  openPeek: (type: ItemType, id: string) => void;
+  closePeek: () => void;
+
   hydrate: () => void;
   replaceAll: (data: WorkspaceData) => void;
   undo: () => void;
@@ -479,11 +484,15 @@ export const useStore = create<StoreState>((set, get) => {
     searchResults: [],
     searchActive: false,
     captureOpen: false,
+    peek: null,
 
     // Premium: Focus (history lives in data.focusSessions)
     focusSession: null,
 
     setCaptureOpen: (open) => set({ captureOpen: open }),
+
+    openPeek: (type, id) => set({ peek: { type, id } }),
+    closePeek: () => set({ peek: null }),
 
     hydrate: () => {
       if (get().hydrated) return;

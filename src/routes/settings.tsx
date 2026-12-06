@@ -290,6 +290,21 @@ export function SettingsPage() {
                 Toggle anytime with the sidebar button in the title bar, or Ctrl+B.
               </p>
             </Field>
+            <Field label="Quick-look peek">
+              <select
+                className={inputCls}
+                value={data.settings.peekStyle ?? "drawer"}
+                onChange={(e) =>
+                  updateSettings({ peekStyle: e.target.value === "modal" ? "modal" : "drawer" })
+                }
+              >
+                <option value="drawer">Side drawer</option>
+                <option value="modal">Centred dialog</option>
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                The eye button on an item opens it this way without leaving the list.
+              </p>
+            </Field>
           </div>
         </section>
 

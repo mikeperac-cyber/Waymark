@@ -7,6 +7,7 @@ import { NoteDialog } from "@/components/dialogs";
 import { AIBatchDialog } from "@/components/ai/ai-batch";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
 import { RelatedItems } from "@/components/related-items";
+import { PeekButton } from "@/components/item-peek";
 import { relativeTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -135,6 +136,7 @@ export function NotesPage() {
               >
                 <Pin size={14} className={n.pinned ? "text-primary" : ""} />
               </Button>
+              <PeekButton type="note" id={n.id} />
               <Button
                 variant="icon"
                 title="Archive note"

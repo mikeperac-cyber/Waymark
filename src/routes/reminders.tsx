@@ -15,6 +15,7 @@ import {
   undoToast,
 } from "@/components/common";
 import { ReminderDialog } from "@/components/dialogs";
+import { PeekButton } from "@/components/item-peek";
 import { SelectAll } from "@/components/bulk-edit-bar";
 import { cn } from "@/lib/utils";
 
@@ -183,6 +184,7 @@ export function RemindersPage() {
                 15 min
               </Button>
             )}
+            <PeekButton type="reminder" id={r.id} />
             <Button
               variant="icon"
               title="Edit reminder"

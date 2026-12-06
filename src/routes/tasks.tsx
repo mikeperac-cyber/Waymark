@@ -10,6 +10,7 @@ import { PageHeader, Button, EmptyState, PriorityBadge, Checkbox, Toolbar, input
 import { TaskEditor } from "@/components/task-editor-extension";
 import { BulkEditBar, SelectAll } from "@/components/bulk-edit-bar";
 import { RelatedItems } from "@/components/related-items";
+import { PeekButton } from "@/components/item-peek";
 
 export function TasksPage() {
   const data = useStore((s) => s.data);
@@ -190,6 +191,7 @@ export function TasksPage() {
                     {x.dueDate ? formatDate(x.dueDate) : ""}
                   </span>
                   <span className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+                    <PeekButton type="task" id={x.id} />
                     <Button
                       variant="icon"
                       title="Edit task"

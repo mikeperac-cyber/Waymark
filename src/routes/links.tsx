@@ -38,6 +38,7 @@ import {
   undoToast,
 } from "@/components/common";
 import { LinkDialog } from "@/components/dialogs";
+import { PeekButton } from "@/components/item-peek";
 
 type SortKey = "newest" | "title" | "visits";
 
@@ -174,6 +175,7 @@ function LinkRow({
         {relativeTime(link.createdAt)}
       </span>
       <div className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
+        <PeekButton type="link" id={link.id} />
         <button className={btnIcon} onClick={onEdit} title="Edit">
           <Pencil className="h-3.5 w-3.5" />
         </button>
