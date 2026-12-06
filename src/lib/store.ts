@@ -704,7 +704,7 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
         updateLink: (id, patch) => {
-      const current = useStore.getState().data.links.find((l) => l.id === id);
+      const current = get().data.links.find((l) => l.id === id);
       commit((d) => {
         const next = { ...d, links: d.links.map((l) => (l.id === id ? { ...l, ...patch, updatedAt: nowIso() } : l)) };
         return current ? recordVersion(next, "link", id, current.title, current) : next;
@@ -808,7 +808,7 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     updateTool: (id, patch) => {
-      const current = useStore.getState().data.tools.find((t) => t.id === id);
+      const current = get().data.tools.find((t) => t.id === id);
       commit((d) => {
         const next = { ...d, tools: d.tools.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: nowIso() } : t)) };
         return current ? recordVersion(next, "tool", id, current.name, current) : next;
@@ -953,7 +953,7 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     updateNote: (id, patch) => {
-      const current = useStore.getState().data.notes.find((n) => n.id === id);
+      const current = get().data.notes.find((n) => n.id === id);
       commit((d) => {
         const next = { ...d, notes: d.notes.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: nowIso() } : n)) };
         return current ? recordVersion(next, "note", id, current.title, current) : next;
@@ -993,7 +993,7 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     updateDoc: (id, patch) => {
-      const current = useStore.getState().data.docs.find((x) => x.id === id);
+      const current = get().data.docs.find((x) => x.id === id);
       commit((d) => {
         const next = { ...d, docs: d.docs.map((x) => (x.id === id ? { ...x, ...patch, updatedAt: nowIso() } : x)) };
         return current ? recordVersion(next, "doc", id, current.title, current) : next;
@@ -1018,7 +1018,7 @@ export const useStore = create<StoreState>((set, get) => {
     },
 
     updateReminder: (id, patch) => {
-      const current = useStore.getState().data.reminders.find((r) => r.id === id);
+      const current = get().data.reminders.find((r) => r.id === id);
       commit((d) => {
         const next = { ...d, reminders: d.reminders.map((r) => (r.id === id ? { ...r, ...patch, updatedAt: nowIso() } : r)) };
         return current ? recordVersion(next, "reminder", id, current.title, current) : next;

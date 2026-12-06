@@ -23,9 +23,3 @@ export function recordVersion(
 export function versionsForItem(data: WorkspaceData, itemType: ItemType, itemId: string): VersionHistoryEntry[] {
   return (data.versionHistory ?? []).filter((entry) => entry.itemType === itemType && entry.itemId === itemId);
 }
-
-export function restoreVersion(data: WorkspaceData, entryId: string): { data: WorkspaceData; entry: VersionHistoryEntry | null } {
-  const entry = (data.versionHistory ?? []).find((item) => item.id === entryId) ?? null;
-  if (!entry) return { data, entry: null };
-  return { data, entry };
-}

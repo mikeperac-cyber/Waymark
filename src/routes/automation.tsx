@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Zap, History } from "lucide-react";
+import { Zap } from "lucide-react";
 import { PageHeader, Button, EmptyState, inputCls } from "@/components/common";
 import { useStore } from "@/lib/store";
 import { runAutomationRules } from "@/lib/automation";
@@ -22,8 +22,6 @@ export function AutomationPage() {
           id: uid(),
           name: name.trim(),
           enabled: true,
-          condition: "stale_inbox_links",
-          action: "archive",
           thresholdDays: 30,
         },
       ],
@@ -61,7 +59,7 @@ export function AutomationPage() {
           <Button onClick={runRules}>Run now</Button>
         </div>
         {!rules.length ? (
-          <EmptyState icon={<Zap className="h-5 w-5" />} title="No automation rules" body="Add a rule to archive stale inbox links or completed tasks automatically." />
+          <EmptyState icon={<Zap className="h-5 w-5" />} title="No automation rules" body="Add a rule to archive stale inbox links automatically." />
         ) : (
           <div className="space-y-2">
             {rules.map((rule) => (
@@ -70,7 +68,7 @@ export function AutomationPage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{rule.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {rule.condition.replace(/_/g, " ")} · {rule.action}
+                    Archives stale inbox links after {rule.thresholdDays ?? 30} days
                   </p>
                 </div>
                 <Button variant="ghost" onClick={() => remove(rule.id)}>Remove</Button>

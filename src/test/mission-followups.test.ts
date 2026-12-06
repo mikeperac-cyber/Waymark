@@ -13,7 +13,7 @@ beforeEach(() => {
 describe("automation rules", () => {
   it("archives stale inbox links", () => {
     useStore.getState().updateSettings({
-      automationRules: [{ id: "r1", name: "Archive stale", enabled: true, condition: "stale_inbox_links", action: "archive", thresholdDays: 1 }],
+      automationRules: [{ id: "r1", name: "Archive stale", enabled: true, thresholdDays: 1 }],
     });
     const link = useStore.getState().addLink({ url: "https://example.com", createdAt: "2020-01-01T00:00:00.000Z" });
     useStore.getState().updateLink(link.id, { status: "inbox" });
