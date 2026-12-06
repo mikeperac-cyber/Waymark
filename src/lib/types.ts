@@ -248,6 +248,10 @@ export interface Settings {
   sidebarMode: "expanded" | "collapsed" | "hidden";
   /** How an item opens in the quick-look peek: a docked drawer or a centred dialog. */
   peekStyle?: "drawer" | "modal";
+  /** How dashboard widgets are reordered: drag handles or up/down buttons. */
+  dashboardReorder?: "drag" | "buttons";
+  /** Dashboard widget order and visibility; unknown ids fall back to defaults. */
+  dashboardLayout?: { id: string; visible: boolean }[];
   /** Premium feature configuration */
   premium: PremiumSettings;
   /** Bring-your-own-key AI configuration (keys live in the main process). */
@@ -424,6 +428,8 @@ export const DEFAULT_SETTINGS: Settings = {
   appLock: { enabled: false, passwordHash: null },
   sidebarMode: "expanded",
   peekStyle: "drawer",
+  dashboardReorder: "drag",
+  dashboardLayout: [],
   premium: DEFAULT_PREMIUM_SETTINGS,
   ai: DEFAULT_AI_SETTINGS,
   tagColors: {},

@@ -305,6 +305,23 @@ export function SettingsPage() {
                 The eye button on an item opens it this way without leaving the list.
               </p>
             </Field>
+            <Field label="Dashboard reordering">
+              <select
+                className={inputCls}
+                value={data.settings.dashboardReorder ?? "drag"}
+                onChange={(e) =>
+                  updateSettings({
+                    dashboardReorder: e.target.value === "buttons" ? "buttons" : "drag",
+                  })
+                }
+              >
+                <option value="drag">Drag and drop</option>
+                <option value="buttons">Up and down buttons</option>
+              </select>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Used by Dashboard → Customize to arrange your widgets.
+              </p>
+            </Field>
           </div>
         </section>
 
