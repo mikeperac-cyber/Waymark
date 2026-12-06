@@ -3,15 +3,11 @@ import { PageHeader, Button, EmptyState } from "@/components/common";
 import { toast } from "sonner";
 import { History as HistoryIcon } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { COLLECTION } from "@/lib/types";
 import type { VersionHistoryEntry } from "@/lib/types";
 
 function collectionFor(data: ReturnType<typeof useStore.getState>["data"], type: VersionHistoryEntry["itemType"]) {
-  if (type === "link") return data.links;
-  if (type === "tool") return data.tools;
-  if (type === "task") return data.tasks;
-  if (type === "note") return data.notes;
-  if (type === "reminder") return data.reminders;
-  return data.docs;
+  return (data as unknown as Record<string, unknown>)[COLLECTION[type]] as { id: string }[];
 }
 
 export function HistoryPage() {
@@ -29,10 +25,14 @@ export function HistoryPage() {
       snapshot = null;
     }
   }
+  const ignoredKeys = new Set(["id", "createdAt", "updatedAt"]);
   const diffKeys =
     selected && current && snapshot
       ? Array.from(new Set([...Object.keys(current as unknown as Record<string, unknown>), ...Object.keys(snapshot ?? {})])).filter(
-          (key) => JSON.stringify((current as unknown as Record<string, unknown>)[key]) !== JSON.stringify((snapshot as Record<string, unknown> | null)?.[key]),
+          (key) =>
+            !ignoredKeys.has(key) &&
+            JSON.stringify((current as unknown as Record<string, unknown>)[key]) !==
+              JSON.stringify((snapshot as Record<string, unknown> | null)?.[key]),
         )
       : [];
 
@@ -74,7 +74,7 @@ export function HistoryPage() {
                 {diffKeys.map((key) => (
                   <div key={key} className="rounded border border-border p-2 text-xs">
                     <p className="font-medium">{key}</p>
-                    <p className="text-muted-foreground">Before: {JSON.stringify(snapshot?.[key])}</p>
+                    <p className="text-muted-foreground">Before: {JSON.stringify((snapshot as Record<string, unknown> | null)?.[key])}</p>
                     <p className="text-muted-foreground">After: {JSON.stringify((current as unknown as Record<string, unknown>)[key])}</p>
                   </div>
                 ))}

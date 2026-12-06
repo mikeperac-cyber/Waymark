@@ -1396,7 +1396,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const appLock = useStore((s) => s.data.settings.appLock ?? { enabled: false, passwordHash: null });
-  const [locked, setLocked] = useState(false);
+  const [locked, setLocked] = useState(Boolean(appLock.enabled && appLock.passwordHash));
   const [lockPassword, setLockPassword] = useState("");
   const [lockError, setLockError] = useState("");
   useEffect(() => {
