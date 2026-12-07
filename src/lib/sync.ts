@@ -54,7 +54,7 @@ export function saveSyncStatus(s: SyncStatus): void {
 /** Export a shareable snapshot file and mark it in sync status. */
 export function exportSnapshot(data: WorkspaceData): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const filename = `waymark-snapshot-${today()}-${stamp}.json`;
+  const filename = `waymark-snapshot-${stamp}.json`;
   downloadTextFile(filename, serializeWorkspace(data));
   const s = loadSyncStatus();
   s.lastExportAt = new Date().toISOString();
