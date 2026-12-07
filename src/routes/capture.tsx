@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/common";
+import { captureTarget } from "@/lib/capture";
 import { useStore } from "@/lib/store";
 
 export function CapturePage() {
@@ -10,9 +11,9 @@ export function CapturePage() {
   const addLink = useStore((s) => s.addLink);
 
   useEffect(() => {
-    const url = search.url || search.text;
-    if (url && /^https?:\/\//.test(url)) {
-      addLink({ url, title: search.title || url });
+    const target = captureTarget(search);
+    if (target) {
+      addLink(target);
       toast.success("Link captured");
     }
     void navigate({ to: "/" });

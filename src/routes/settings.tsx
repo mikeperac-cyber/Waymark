@@ -45,6 +45,27 @@ import { hashPassword } from "@/lib/app-lock";
 import { decryptBackup, encryptBackup, isEncryptedBackup } from "@/lib/crypto";
 import { cn } from "@/lib/utils";
 
+const CAPTURE_BOOKMARKLET =
+  "javascript:location.href='waymark:add?url='+encodeURIComponent(location.href)";
+
+/** Copy without requiring the async clipboard permission (file:// renderers lack it). */
+function copyText(text: string): boolean {
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export function SettingsPage() {
   const data = useStore((s) => s.data);
   const updateSettings = useStore((s) => s.updateSettings);
@@ -1157,6 +1178,40 @@ export function SettingsPage() {
               </span>
             </span>
           </label>
+        </section>
+
+        {/* Browser capture */}
+        <section className="mb-8 border-t border-border pt-5">
+          <h2 className="mb-4 font-display text-lg font-semibold">Browser capture</h2>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Open <span className="font-mono text-xs">#/capture?url=…</span> to save a page from
+            inside Waymark, or use a bookmarklet that hands the current page to the desktop app.
+          </p>
+          <div className="mb-3 rounded-md border border-border bg-background p-3">
+            <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              Bookmarklet
+            </p>
+            <code className="block break-all font-mono text-xs">
+              {CAPTURE_BOOKMARKLET}
+            </code>
+            <Button
+              variant="secondary"
+              className="mt-2"
+              onClick={() => {
+                if (copyText(CAPTURE_BOOKMARKLET)) {
+                  toast.success("Bookmarklet copied. Paste it as a bookmark URL.");
+                } else {
+                  toast.error("Could not copy to the clipboard.");
+                }
+              }}
+            >
+              <Copy size={16} /> Copy bookmarklet
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            It opens <span className="font-mono">waymark:add?url=…</span>, which the app turns into a
+            saved link. If you would rather not use a bookmark, drag any link into Waymark instead.
+          </p>
         </section>
 
         {/* Calendar export */}
