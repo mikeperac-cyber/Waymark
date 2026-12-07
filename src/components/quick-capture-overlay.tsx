@@ -4,7 +4,7 @@ import { useStore } from "@/lib/store";
 import { Modal, Field, btnPrimary, btnGhost, inputCls, AutoTextarea, Select, TagInput } from "./common";
 import type { Priority, TaskRecurrence } from "@/lib/types";
 import { PRIORITIES, TASK_RECURRENCES } from "@/lib/types";
-import { coerceUrl, guessTitle } from "@/lib/url";
+import { coerceUrl, guessTitle, splitCaptureLine } from "@/lib/url";
 import { parseQuickCapture } from "@/lib/nlp";
 import { cn } from "@/lib/utils";
 
@@ -76,9 +76,10 @@ export function QuickCaptureOverlay() {
 
     // Original path
     if (kind === "link") {
-      const coerced = coerceUrl(value);
-      if (!coerced) { setError("That doesn't look like a web address."); return; }
-      addLink({ url: coerced, title: guessTitle(coerced), tags });
+      // Accept a pasted line like "Article title https://…" by pulling the URL out.
+      const target = splitCaptureLine(value);
+      if (!target) { setError("That doesn't look like a web address."); return; }
+      addLink({ url: target.url, title: target.title || guessTitle(target.url), tags });
     } else if (kind === "task") {
       addTask({ title: value, priority, dueDate: dueDate || null, recurrence: repeat, tags });
     } else if (kind === "note") {

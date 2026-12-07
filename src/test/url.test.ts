@@ -8,6 +8,7 @@ import {
   displayUrl,
   guessTitle,
   extractUrls,
+  splitCaptureLine,
 } from "@/lib/url";
 
 describe("coerceUrl", () => {
@@ -128,5 +129,26 @@ describe("extractUrls", () => {
 
   it("deduplicates the same URL", () => {
     expect(extractUrls("https://a.com https://a.com")).toHaveLength(1);
+  });
+});
+
+describe("splitCaptureLine", () => {
+  it("keeps the text before a pasted URL as the title", () => {
+    expect(splitCaptureLine("Release notes https://example.com/notes")).toEqual({
+      url: "https://example.com/notes",
+      title: "Release notes",
+    });
+  });
+
+  it("accepts a bare URL with no title", () => {
+    expect(splitCaptureLine("https://example.com")).toEqual({
+      url: "https://example.com/",
+      title: "",
+    });
+  });
+
+  it("returns null for text without a web address", () => {
+    expect(splitCaptureLine("just some thoughts")).toBeNull();
+    expect(splitCaptureLine("   ")).toBeNull();
   });
 });

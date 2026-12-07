@@ -138,6 +138,22 @@ export function guessTitle(input: string): string {
   }
 }
 
+/**
+ * Split a pasted capture line into its first web URL and the title text around
+ * it: "Release notes https://example.com/notes" → url + "Release notes".
+ */
+export function splitCaptureLine(input: string): { url: string; title: string } | null {
+  const text = input.trim();
+  if (!text) return null;
+  const url = coerceUrl(text) ?? extractUrls(text)[0];
+  if (!url) return null;
+  const title = text
+    .replace(/\b(?:https?:\/\/|www\.)\S+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { url, title };
+}
+
 export function faviconUrl(_input: string, _size = 64): null {
   // Do not send a personal saved URL to a third-party favicon service.
   return null;
