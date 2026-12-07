@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { runUnifiedSearch, emptySearchQuery } from "../lib/search";
+import { runUnifiedSearch, emptySearchQuery, parseSearchQuery } from "../lib/search";
 import type { WorkspaceData, LinkItem, Task } from "../lib/types";
 
 function ts(): string { return new Date().toISOString(); }
@@ -91,5 +91,50 @@ describe("runUnifiedSearch", () => {
     const results = runUnifiedSearch({ ...emptySearchQuery(), q: "docs guide", tags: ["frontend"] }, data);
     expect(results).toHaveLength(1);
     expect(results[0]!.title).toBe("React docs");
+  });
+
+  it("parses operators out of the free text", () => {
+    expect(parseSearchQuery('tag:work type:task "exact phrase" -old react')).toEqual({
+      text: "react",
+      phrases: ["exact phrase"],
+      tags: ["work"],
+      types: ["task"],
+      excluded: ["old"],
+    });
+  });
+
+  it("supports a filter-only tag query", () => {
+    const data = {
+      ...emptyData(),
+      links: [mkLink("1", "React docs", ["frontend"]), mkLink("2", "Node guide", ["backend"])],
+    };
+    const results = runUnifiedSearch({ ...emptySearchQuery(), q: "tag:frontend" }, data);
+    expect(results.map((r) => r.title)).toEqual(["React docs"]);
+  });
+
+  it("limits results to an inline type operator", () => {
+    const data = {
+      ...emptyData(),
+      links: [mkLink("1", "Shared word")],
+      tasks: [mkTask("2", "Shared word task")],
+    };
+    const results = runUnifiedSearch({ ...emptySearchQuery(), q: "shared type:task" }, data);
+    expect(results.every((r) => r.type === "task")).toBe(true);
+    expect(results).toHaveLength(1);
+  });
+
+  it("requires quoted phrases and drops excluded words", () => {
+    const data = {
+      ...emptyData(),
+      tasks: [
+        mkTask("1", "React documentation review"),
+        mkTask("2", "React docs archive"),
+        mkTask("3", "Documentation for React"),
+      ],
+    };
+    const phrase = runUnifiedSearch({ ...emptySearchQuery(), q: '"react documentation"' }, data);
+    expect(phrase.map((r) => r.id)).toEqual(["1"]);
+    const excluded = runUnifiedSearch({ ...emptySearchQuery(), q: "react -archive" }, data);
+    expect(excluded.map((r) => r.id).sort()).toEqual(["1", "3"]);
   });
 });

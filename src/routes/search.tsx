@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader, btnPrimary, inputCls, EmptyState, Select, Tag, undoToast } from "@/components/common";
 import { cn } from "@/lib/utils";
 import { recordRecentItem } from "@/lib/recent-items";
+import { parseSearchQuery } from "@/lib/search";
 
 export function SearchPage() {
   // Seed from the stored query so a saved view (including one pinned in the
@@ -140,7 +141,7 @@ export function SearchPage() {
   }, [filteredResults, groupBy]);
 
   const highlight = (text: string) => {
-    const term = q.trim();
+    const term = parseSearchQuery(q).text;
     if (!term) return text;
     const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const parts = text.split(new RegExp(`(${escaped})`, "gi"));
@@ -161,7 +162,7 @@ export function SearchPage() {
         <div className="flex flex-col gap-3">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <input aria-label="Search Waymark" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={handleKey} placeholder="Search links, tasks, notes, reminders, tools, and documents…" className={cn(inputCls, "pl-9 pr-9")} />
+            <input aria-label="Search Waymark" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={handleKey} title="Use tag:work, type:task, &quot;exact phrase&quot;, or -exclude" placeholder="Search everything… try tag:work or type:task" className={cn(inputCls, "pl-9 pr-9")} />
             {q && <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"><X className="h-3.5 w-3.5" /></button>}
           </div>
           <div className="flex flex-wrap gap-2">

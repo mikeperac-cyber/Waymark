@@ -1,6 +1,77 @@
-import type { SearchQuery, SearchResult, WorkspaceData } from "./types";
+import type { ItemType, SearchQuery, SearchResult, WorkspaceData } from "./types";
 import { COLLECTION } from "./types";
 import { loadRecentItems } from "./recent-items";
+
+export type ParsedSearch = {
+  /** Free-text terms with operators removed, in their original casing. */
+  text: string;
+  phrases: string[];
+  tags: string[];
+  types: ItemType[];
+  excluded: string[];
+};
+
+const TYPE_ALIASES: Record<string, ItemType> = {
+  link: "link",
+  links: "link",
+  tool: "tool",
+  tools: "tool",
+  task: "task",
+  tasks: "task",
+  note: "note",
+  notes: "note",
+  reminder: "reminder",
+  reminders: "reminder",
+  doc: "doc",
+  docs: "doc",
+  document: "doc",
+  documents: "doc",
+};
+
+/**
+ * Splits a query into free text, quoted phrases, tag/type filters and excluded
+ * words. Supports `tag:work`, `#work`, `type:task`/`is:task` and `-word`.
+ */
+export function parseSearchQuery(q: string): ParsedSearch {
+  const parsed: ParsedSearch = { text: "", phrases: [], tags: [], types: [], excluded: [] };
+  const words: string[] = [];
+  for (const token of q.match(/"[^"]*"|[^\s"]+/g) ?? []) {
+    if (token.startsWith("\"") && token.endsWith("\"") && token.length > 2) {
+      parsed.phrases.push(token.slice(1, -1).toLowerCase());
+      continue;
+    }
+    const negated = token.startsWith("-") && token.length > 1;
+    const bare = negated ? token.slice(1) : token;
+    const [prefix, value] = splitOperator(bare);
+    if (prefix && value) {
+      if (prefix === "tag") {
+        parsed.tags.push(value);
+        continue;
+      }
+      const type = TYPE_ALIASES[value.toLowerCase()];
+      if (type) {
+        parsed.types.push(type);
+        continue;
+      }
+    }
+    if (bare.startsWith("#") && bare.length > 1) {
+      parsed.tags.push(bare.slice(1));
+      continue;
+    }
+    if (negated) parsed.excluded.push(bare.toLowerCase());
+    else words.push(token);
+  }
+  parsed.text = words.join(" ").trim();
+  return parsed;
+}
+
+function splitOperator(token: string): [string | null, string | null] {
+  const at = token.indexOf(":");
+  if (at <= 0 || at === token.length - 1) return [null, null];
+  const prefix = token.slice(0, at).toLowerCase();
+  if (prefix !== "tag" && prefix !== "type" && prefix !== "is") return [null, null];
+  return [prefix === "is" ? "type" : prefix, token.slice(at + 1)];
+}
 
 export function emptySearchQuery(): SearchQuery {
   return {
@@ -17,13 +88,18 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
   const { q, scope, sort } = query;
   if (!q.trim()) return [];
 
-  const lowerQ = q.toLowerCase();
+  const parsed = parseSearchQuery(q);
+  const lowerQ = parsed.text.toLowerCase();
   const queryTokens = tokenize(lowerQ);
+  const filterOnly = queryTokens.length === 0 && parsed.phrases.length === 0;
   const results: SearchResult[] = [];
 
   function scoreText(haystack: string): number {
     const lowerH = haystack.toLowerCase();
-    if (queryTokens.length === 0) return lowerH.includes(lowerQ.trim()) ? 5 : 0;
+    if (parsed.excluded.some((word) => lowerH.includes(word))) return 0;
+    if (parsed.phrases.some((phrase) => !lowerH.includes(phrase))) return 0;
+    if (filterOnly) return 1;
+    if (queryTokens.length === 0) return lowerH.includes(lowerQ.trim()) ? 5 : 1;
     if (queryTokens.length === 1) {
       return lowerH.includes(lowerQ.trim()) ? 10 : 0;
     }
@@ -151,7 +227,7 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
   }
 
   // Apply tag filter: keep only results carrying every requested tag.
-  const wantedTags = query.tags ?? [];
+  const wantedTags = [...(query.tags ?? []), ...parsed.tags];
   const tagFiltered =
     wantedTags.length === 0
       ? results
@@ -161,8 +237,14 @@ export function runUnifiedSearch(query: SearchQuery, data: WorkspaceData): Searc
           ),
         );
 
+  // Apply an inline `type:` filter (repeat the operator for several types).
+  const wantedTypes = new Set<ItemType>(parsed.types);
+  const typeFiltered = wantedTypes.size === 0
+    ? tagFiltered
+    : tagFiltered.filter((r) => wantedTypes.has(r.type));
+
   // Apply scope filter (scope values are plural collection names)
-  const scoped = scope === "all" ? tagFiltered : tagFiltered.filter((r) => COLLECTION[r.type] === scope);
+  const scoped = scope === "all" ? typeFiltered : typeFiltered.filter((r) => COLLECTION[r.type] === scope);
 
   const recentIds = new Set(loadRecentItems().map((x) => `${x.type}:${x.id}`));
 
