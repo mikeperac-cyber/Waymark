@@ -925,6 +925,10 @@ function Palette({
     };
   }, [open, onOpenChange]);
 
+  // Computed as a plain value (not a hook) so the hook order never changes
+  // between the closed and open states.
+  const paletteRouteCounts = workspaceCounts(data);
+
   if (!open) return null;
 
   const go = (to: string) => {
@@ -943,8 +947,6 @@ function Palette({
   const tools = data.tools.filter((t) => !t.archivedAt);
   const tasks = data.tasks.filter((t) => !t.archivedAt && t.status !== "done").slice(0, 30);
   const notes = data.notes.filter((n) => !n.archivedAt).slice(0, 30);
-
-  const paletteRouteCounts = useMemo<Record<string, number>>(() => workspaceCounts(data), [data]);
 
   return (
     <div
