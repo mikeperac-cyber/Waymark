@@ -1,9 +1,12 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ArrowUpRight,
   Bell,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   FileText,
   Link2,
@@ -13,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { peekLane } from "@/lib/peek";
 import { COLLECTION, type ItemType } from "@/lib/types";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/dates";
 import { displayUrl } from "@/lib/url";
@@ -199,19 +203,23 @@ export function ItemPeek() {
   const style = useStore((s) => s.data.settings.peekStyle) ?? "drawer";
   const data = useStore((s) => s.data);
   const navigate = useNavigate();
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const model = useMemo(() => (peek ? buildModel(data, peek.type, peek.id) : null), [data, peek]);
+  const lane = useMemo(
+    () => (peek ? peekLane(data, peek.type, peek.id) : { entries: [], index: -1 }),
+    [data, peek],
+  );
+  const drawerOpen = peek !== null && model !== null && style !== "modal";
 
-  // A docked drawer is hand-rolled, so it needs its own Escape handling;
-  // the modal gets that from Radix.
+  // Radix traps focus and closes on Escape, but it leaves the app root
+  // readable to assistive tech, so isolate it for the length of the drawer.
   useEffect(() => {
-    if (!peek || style === "modal") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closePeek();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [peek, style, closePeek]);
+    if (!drawerOpen) return;
+    const appRoot = document.getElementById("root");
+    appRoot?.setAttribute("inert", "");
+    return () => appRoot?.removeAttribute("inert");
+  }, [drawerOpen]);
 
   if (!peek || !model) return null;
 
@@ -232,50 +240,99 @@ export function ItemPeek() {
     undoToast(`Archived ${KIND_LABEL[model.kind].toLowerCase()}`, () => useStore.getState().undo());
   };
 
+  const step = (delta: -1 | 1) => {
+    const next = lane.entries[lane.index + delta];
+    if (next) useStore.getState().openPeek(next.type, next.id);
+  };
+
+  const laneNav = lane.entries.length > 1 && lane.index >= 0 && (
+    <div className="flex items-center gap-1">
+      <button
+        type="button"
+        className={btnIcon}
+        title="Previous item (←)"
+        aria-label="Previous item"
+        disabled={lane.index <= 0}
+        onClick={() => step(-1)}
+      >
+        <ChevronLeft className="h-4 w-4" />
+      </button>
+      <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+        {lane.index + 1}/{lane.entries.length}
+      </span>
+      <button
+        type="button"
+        className={btnIcon}
+        title="Next item (→)"
+        aria-label="Next item"
+        disabled={lane.index >= lane.entries.length - 1}
+        onClick={() => step(1)}
+      >
+        <ChevronRight className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   if (style === "modal") {
     return (
       <Modal open onOpenChange={(open) => !open && closePeek()} title={model.title}>
+        {laneNav && <div className="mb-3 flex justify-end">{laneNav}</div>}
         <PeekBody model={model} onOpen={openPage} onArchive={archive} />
       </Modal>
     );
   }
 
+  // Same primitive as the modal style. Radix owns focus trapping, Escape and
+  // outside dismissal; the two handlers below cover what it needs a trigger for.
   return (
-    <div
-      className="fixed inset-0 z-[70]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${KIND_LABEL[model.kind]}: ${model.title}`}
-    >
-      <button
-        type="button"
-        aria-label="Close quick look"
-        className="absolute inset-0 bg-ink/35 backdrop-blur-[1px]"
-        onClick={closePeek}
-      />
-      <aside className="peek-panel absolute right-0 top-0 flex h-full w-[min(440px,94vw)] flex-col border-l border-border bg-card shadow-lift">
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
-          <span className="flex h-7 w-7 items-center justify-center rounded-md bg-signal-soft text-signal">
-            {KIND_ICON[model.kind]}
-          </span>
-          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
-            {KIND_LABEL[model.kind]}
-          </span>
-          <button
-            type="button"
-            className={cn(btnIcon, "ml-auto")}
-            onClick={closePeek}
-            title="Close"
-            aria-label="Close quick look"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          <PeekBody model={model} onOpen={openPage} onArchive={archive} />
-        </div>
-      </aside>
-    </div>
+    <Dialog.Root open onOpenChange={(isOpen) => !isOpen && closePeek()}>
+      <Dialog.Portal>
+        <Dialog.Close
+          aria-label="Dismiss quick look"
+          className="fixed inset-0 z-[70] bg-ink/35 backdrop-blur-[1px]"
+        />
+        <Dialog.Content
+          aria-describedby={undefined}
+          className="peek-panel fixed right-0 top-0 z-[70] flex h-full w-[min(440px,94vw)] flex-col border-l border-border bg-card shadow-lift focus:outline-none"
+          // Nothing in the drawer is editable, so arrow keys walk the lane.
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft") step(-1);
+            else if (event.key === "ArrowRight") step(1);
+          }}
+          // Capture the eye before Radix moves focus, and hand it back on close
+          // (Radix would restore to a Dialog.Trigger, which the eye buttons are not).
+          onOpenAutoFocus={() => {
+            openerRef.current = document.activeElement as HTMLElement | null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const opener = openerRef.current;
+            if (opener?.isConnected) opener.focus();
+          }}
+        >
+          <Dialog.Title className="sr-only">{model.title}</Dialog.Title>
+          <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+            <span className="flex h-7 w-7 items-center justify-center rounded-md bg-signal-soft text-signal">
+              {KIND_ICON[model.kind]}
+            </span>
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
+              {KIND_LABEL[model.kind]}
+            </span>
+            <div className="ml-auto">{laneNav}</div>
+            <Dialog.Close
+              className={cn(btnIcon, "ml-auto")}
+              title="Close quick look"
+              aria-label="Close quick look"
+            >
+              <X className="h-4 w-4" />
+            </Dialog.Close>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <PeekBody model={model} onOpen={openPage} onArchive={archive} />
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 
